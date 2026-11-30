@@ -162,6 +162,7 @@ const IDS_DIGITACAO_RETROATIVO = [
   '758a33f7-e5a2-4ef7-943a-dfe0ac72a387', // Supervisora Joana
   '64ced61d-fdae-4399-97c9-900c59120fff', // Supervisora Pamela
   '88929e81-7223-4754-a17b-1cd08f46195d', // Sthefany Mendes — 16/11/2026 (Bruno): digita propostas e pega link de contrato
+  '6db43f01-71e6-4972-b84e-eb49375e8e70', // Egle Marcela — 30/11/2026 (Bruno): recebe os leads do time dela e digita a venda
 ]
 const TELAS_DIGITACAO_RETROATIVO = ['novo_cliente', 'meus_clientes', 'meu_desempenho', 'devolucoes']
 
