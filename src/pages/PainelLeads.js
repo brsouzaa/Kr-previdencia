@@ -8,6 +8,8 @@ import { estiloCard as card, hojeISO, useIsMobile } from './ProtocoloFicha'
 // Acesso: admin + app_config.painel_leads_ids (Haru). O banco confere de novo (painel_leads_pode) em toda funcao.
 // So le e chama as funcoes do banco: retroativo_painel_hoje, retroativo_painel_periodo, retroativo_destravar,
 // retroativo_reposicao_decidir, retroativo_enviar_manual.
+// 30/11/2026 (Bruno): filtro de EMPRESA (KR padrao | RT | Todos) no painel inteiro (versoes com p_empresa das rpcs)
+// e aba Conversao (rpc retroativo_conversao: venda = contrato assinado, grafico de evolucao, filtro de equipe e vendedora).
 
 const C = { tx: '#0b1220', su: '#475569', linha: '#e2e8f0', ok: '#15803d', okBg: '#dcfce7', az: '#1d4ed8', azBg: '#dbeafe', ve: '#b91c1c', veBg: '#fee2e2', la: '#b45309', laBg: '#fef3c7', rx: '#6d28d9', rxBg: '#ede9fe' }
 const lbl = { fontSize: 11, fontWeight: 800, letterSpacing: '.07em', textTransform: 'uppercase', color: C.su }
@@ -78,7 +80,7 @@ const campo = { width: '100%', boxSizing: 'border-box', marginTop: 10, padding: 
 
 // ===== relatorios: tabela de vendedoras (ordenavel) e grafico de leads por dia =====
 const COLS_V = [
-  ['nome', 'Vendedora'], ['recebidos', 'Recebidos'], ['vendas', 'Vendas'], ['conv', 'Conversão'], ['tab', 'Tabulados'],
+  ['nome', 'Vendedora'], ['recebidos', 'Recebidos'], ['vendas', 'Cadastradas'], ['conv', '% cadastro'], ['tab', 'Tabulados'],
   ['negociacao', 'Negociação'], ['nao_quis', 'Não quis'], ['sem_tabulacao', 'Sem tabulação'],
 ]
 function TabelaVendedoras({ linhas, mobile }) {
@@ -129,7 +131,7 @@ function TabelaVendedoras({ linhas, mobile }) {
           </tr>
         </tbody>
       </table>
-      <div style={{ fontSize: 11.5, color: C.su, padding: '8px 10px' }}>Clique no título da coluna para ordenar. Quem recebeu menos de 20 leads fica no fim. Tabulados = tudo que não está pendente (Não respondeu só conta a partir da 2ª tentativa).</div>
+      <div style={{ fontSize: 11.5, color: C.su, padding: '8px 10px' }}>Clique no título da coluna para ordenar. Quem recebeu menos de 20 leads fica no fim. Cadastradas = cliente digitada no CRM (contrato assinado está na aba Conversão). Tabulados = tudo que não está pendente (Não respondeu só conta a partir da 2ª tentativa).</div>
     </div>
   )
 }
@@ -229,11 +231,222 @@ function Kpi({ rotulo, valor, cor, extra, children, borda, mobile }) {
   )
 }
 
+// ===== CONVERSAO (30/11/2026, Bruno) =====
+// Venda = CONTRATO ASSINADO do CPF do lead, depois que o lead chegou na vendedora (rpc retroativo_conversao).
+// Empresa = da vendedora que trabalhou o lead. A venda sai em media 2-3 dias depois do lead e 90% em ate ~7 dias:
+// os ultimos 7 dias ainda estao "amadurecendo" (a conversao deles vai subir) e nao entram na tendencia.
+const DIAS_MATURACAO = 7
+const convPct = (v, n) => (n ? (v / n) * 100 : null)
+const fmtPct = (x) => (x == null ? '—' : x < 1 && x > 0 ? '<1%' : `${x.toFixed(x < 10 ? 1 : 0).replace('.', ',')}%`)
+function GraficoConversao({ dias, mobile }) {
+  const [foco, setFoco] = useState(null)
+  const limite = somaDias(hojeISO(), -DIAS_MATURACAO)
+  // media movel de 7 dias (vendas somadas / leads somados), so com dias dentro do periodo
+  const pts = dias.map((d, i) => {
+    const janela = dias.slice(Math.max(0, i - 6), i + 1)
+    const n = janela.reduce((s, x) => s + x.recebidos, 0)
+    const v = janela.reduce((s, x) => s + x.vendas, 0)
+    return { ...d, conv: convPct(d.vendas, d.recebidos), mm: convPct(v, n), madura: d.dia <= limite }
+  })
+  const W = mobile ? 380 : 720, H = mobile ? 240 : 230, PL = 40, PR = 12, PT = 12, PB = 26
+  const maxY = Math.max(5, ...pts.map(p => Math.max(p.conv || 0, p.mm || 0)))
+  const passo = maxY > 30 ? 10 : maxY > 12 ? 5 : 2
+  const topo = Math.ceil(maxY / passo) * passo
+  const x = (i) => PL + (pts.length <= 1 ? (W - PL - PR) / 2 : (i * (W - PL - PR)) / (pts.length - 1))
+  const y = (v) => PT + (1 - v / topo) * (H - PT - PB)
+  const marcas = []
+  for (let v = 0; v <= topo; v += passo) marcas.push(v)
+  const linha = (k) => pts.map((p, i) => (p[k] == null ? null : `${x(i)},${y(p[k])}`)).filter(Boolean).join(' ')
+  const iMat = pts.findIndex(p => !p.madura)
+  const pular = Math.ceil(pts.length / (mobile ? 6 : 12))
+  const f = foco != null ? pts[foco] : null
+  if (pts.length < 2) return <div style={{ padding: 24, textAlign: 'center', color: C.su, fontSize: 13 }}>Escolha um período de 2 dias ou mais para ver a evolução.</div>
+  return (
+    <div style={{ minWidth: 0 }}>
+      <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 12, color: C.su, alignItems: 'center' }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><i style={{ width: 18, height: 3, borderRadius: 2, background: C.az, display: 'inline-block' }} />média dos últimos 7 dias</span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><i style={{ width: 8, height: 8, borderRadius: 99, background: '#93c5fd', display: 'inline-block' }} />conversão do dia</span>
+        {iMat >= 0 && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><i style={{ width: 14, height: 10, background: '#f1f5f9', border: '1px dashed #94a3b8', display: 'inline-block' }} />ainda amadurecendo (vai subir)</span>}
+      </div>
+      <div style={{ height: 18, fontSize: 12.5, marginTop: 6, color: C.su }}>
+        {f ? <span><b style={{ color: C.tx }}>{ddmm(f.dia)}</b> · {f.recebidos} leads · {f.vendas} {f.vendas === 1 ? 'venda' : 'vendas'} · dia <b style={{ color: C.tx }}>{fmtPct(f.conv)}</b> · média 7 dias <b style={{ color: C.az }}>{fmtPct(f.mm)}</b>{!f.madura ? ' · ainda amadurecendo' : ''}</span> : 'Passe o mouse (ou toque) no gráfico para ver o dia'}
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block', marginTop: 4 }} onMouseLeave={() => setFoco(null)} role="img" aria-label="Evolução da conversão no período">
+        {iMat >= 0 && <rect x={x(Math.max(iMat - 0.5, 0))} y={PT} width={W - PR - x(Math.max(iMat - 0.5, 0))} height={H - PT - PB} fill="#f1f5f9" stroke="#cbd5e1" strokeDasharray="4 3" />}
+        {marcas.map(v => (
+          <g key={v}>
+            <line x1={PL} x2={W - PR} y1={y(v)} y2={y(v)} stroke={v ? '#e2e8f0' : '#cbd5e1'} strokeDasharray={v ? '3 3' : ''} />
+            <text x={PL - 6} y={y(v) + 4} textAnchor="end" fontSize="11" fill={C.su}>{v}%</text>
+          </g>
+        ))}
+        <polyline points={linha('mm')} fill="none" stroke={C.az} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+        {pts.map((p, i) => p.conv == null ? null : (
+          <circle key={p.dia} cx={x(i)} cy={y(p.conv)} r={foco === i ? 5 : 3.5} fill="#93c5fd" stroke="#fff" strokeWidth="1.5" />
+        ))}
+        {f && <line x1={x(foco)} x2={x(foco)} y1={PT} y2={H - PB} stroke="#94a3b8" />}
+        {f && f.mm != null && <circle cx={x(foco)} cy={y(f.mm)} r="5" fill={C.az} stroke="#fff" strokeWidth="2" />}
+        {pts.map((p, i) => (i % pular === 0 || foco === i) && (
+          <text key={'t' + p.dia} x={x(i)} y={H - 8} textAnchor="middle" fontSize="10.5" fill={ehFimDeSemana(p.dia) ? '#cbd5e1' : C.su} fontWeight={foco === i ? 800 : 400}>{String(p.dia).slice(8, 10)}</text>
+        ))}
+        {pts.map((p, i) => {
+          const meio = (a, b) => (a + b) / 2
+          const x0 = i === 0 ? PL : meio(x(i - 1), x(i)), x1 = i === pts.length - 1 ? W - PR : meio(x(i), x(i + 1))
+          return <rect key={'h' + p.dia} x={x0} y={PT} width={Math.max(1, x1 - x0)} height={H - PT - PB} fill="transparent" onMouseEnter={() => setFoco(i)} onClick={() => setFoco(i)} />
+        })}
+      </svg>
+    </div>
+  )
+}
+
+function Conversao({ intervalo, empresa, mobile }) {
+  const [time, setTime] = useState('')
+  const [vendId, setVendId] = useState('')
+  const [d, setD] = useState(null)
+  const [carregando, setCarregando] = useState(false)
+  const [ord, setOrd] = useState({ k: 'conv', desc: true })
+  const pedido = useRef(0)
+  useEffect(() => { setTime(''); setVendId('') }, [empresa])
+  useEffect(() => {
+    if (!intervalo.de || !intervalo.ate) return
+    const [de, ate] = intervalo.de <= intervalo.ate ? [intervalo.de, intervalo.ate] : [intervalo.ate, intervalo.de]
+    const n = ++pedido.current
+    setCarregando(true)
+    supabase.rpc('retroativo_conversao', { p_ini: de, p_fim: ate, p_empresa: empresa, p_time: time || null, p_vend: vendId || null }).then(({ data }) => {
+      if (n !== pedido.current) return
+      setCarregando(false)
+      if (data?.ok) setD(data)
+    })
+  }, [intervalo.de, intervalo.ate, empresa, time, vendId])
+
+  if (!d) return <div style={{ padding: 30, textAlign: 'center', color: C.su, fontSize: 13 }}>Carregando…</div>
+  const t = d.totais || {}, a = d.anterior || {}
+  const cAt = convPct(t.vendas, t.recebidos), cAn = convPct(a.vendas, a.recebidos)
+  const dias = d.por_dia || []
+  const limite = somaDias(hojeISO(), -DIAS_MATURACAO)
+  const maduros = dias.filter(x => x.dia <= limite)
+  // comparacao justa: o periodo anterior ja esta maduro; do atual so entram os dias maduros (os recentes ainda vao subir)
+  const cMad = convPct(maduros.reduce((s, x) => s + x.vendas, 0), maduros.reduce((s, x) => s + x.recebidos, 0))
+  const temRecente = maduros.length < dias.length
+  const cComp = temRecente ? cMad : cAt
+  const delta = cComp != null && cAn != null ? cComp - cAn : null
+  const meio = Math.floor(maduros.length / 2)
+  const soma = (arr, k) => arr.reduce((s, x) => s + x[k], 0)
+  const c1 = convPct(soma(maduros.slice(0, meio), 'vendas'), soma(maduros.slice(0, meio), 'recebidos'))
+  const c2 = convPct(soma(maduros.slice(meio), 'vendas'), soma(maduros.slice(meio), 'recebidos'))
+  const tend = maduros.length >= 6 && c1 != null && c2 != null ? c2 - c1 : null
+  const recentes = dias.length - maduros.length
+  const opV = (d.opcoes?.vendedoras || []).filter(v => !time || v.time === time)
+  const linhas = (d.por_vendedora || []).map(v => ({ ...v, nome: v.nome || 'Sem vendedora', conv: v.recebidos ? v.vendas / v.recebidos : 0 }))
+  linhas.sort((x, y) => {
+    const px = x.recebidos < 20, py = y.recebidos < 20
+    if (ord.k !== 'nome' && px !== py) return px ? 1 : -1
+    const r = typeof x[ord.k] === 'string' ? x[ord.k].localeCompare(y[ord.k]) : (x[ord.k] || 0) - (y[ord.k] || 0)
+    return ord.desc ? -r : r
+  })
+  const maxConv = Math.max(0.01, ...linhas.map(v => v.conv))
+  const times = (d.por_time || []).map(x => ({ ...x, conv: x.recebidos ? x.vendas / x.recebidos : 0 })).sort((x, y) => y.conv - x.conv)
+  const maxTime = Math.max(0.01, ...times.map(x => x.conv))
+  const sel = { ...campo, marginTop: 0, width: 'auto', minWidth: 160, padding: '6px 9px', fontSize: 13 }
+  const seta = (v, bom = true) => (v == null ? null : v > 0.05 ? (bom ? C.ok : C.ve) : v < -0.05 ? (bom ? C.ve : C.ok) : C.su)
+  const td = { padding: '9px 10px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', borderBottom: `1px solid ${C.linha}` }
+  return (
+    <div style={{ display: 'grid', gap: 14, opacity: carregando ? 0.55 : 1, transition: 'opacity .2s' }}>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <select style={sel} value={time} onChange={e => { setTime(e.target.value); setVendId('') }} aria-label="Equipe">
+          <option value="">Todas as equipes</option>
+          {(d.opcoes?.times || []).slice().sort().map(x => <option key={x} value={x}>{x}</option>)}
+        </select>
+        <select style={sel} value={vendId} onChange={e => setVendId(e.target.value)} aria-label="Vendedora">
+          <option value="">Todas as vendedoras</option>
+          {opV.map(v => <option key={v.id} value={v.id}>{v.nome}</option>)}
+        </select>
+        {(time || vendId) && <button style={{ ...btn(), padding: '6px 10px', fontSize: 12.5 }} onClick={() => { setTime(''); setVendId('') }}>Limpar filtros</button>}
+        <span style={{ fontSize: 12, color: C.su, marginLeft: 'auto' }}>Venda = contrato assinado · empresa = da vendedora</span>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: mobile ? '1fr 1fr' : 'repeat(4, 1fr)', gap: 10 }}>
+        {[
+          ['Conversão', fmtPct(cAt), C.az, delta == null ? (temRecente && !maduros.length ? 'período recente: ainda amadurecendo' : 'sem base de comparação')
+            : <span style={{ color: seta(delta) }}>{delta > 0.05 ? '▲' : delta < -0.05 ? '▼' : '='} {Math.abs(delta).toFixed(1).replace('.', ',')} p.p.{temRecente ? ` (dias maduros ${fmtPct(cMad)})` : ''} vs {ddmm(d.ant_ini)}–{ddmm(d.ant_fim)} ({fmtPct(cAn)})</span>],
+          ['Leads recebidos', milhar(t.recebidos), C.tx, `período anterior: ${milhar(a.recebidos)}`],
+          ['Contratos assinados', milhar(t.vendas), C.ok, `período anterior: ${milhar(a.vendas)}`],
+          ['Tempo até a venda', t.dias_ate_venda != null ? `${String(t.dias_ate_venda).replace('.', ',')} dias` : '—', C.tx, 'média do lead até o contrato assinado'],
+        ].map(([r, v, cor, sub]) => (
+          <div key={r} style={{ background: '#f8fafc', border: `1px solid ${C.linha}`, borderRadius: 12, padding: '12px 14px', minWidth: 0 }}>
+            <div style={lbl}>{r}</div>
+            <div style={{ fontSize: 26, fontWeight: 800, color: cor, marginTop: 3, fontVariantNumeric: 'tabular-nums' }}>{v}</div>
+            <div style={{ fontSize: 11.5, color: C.su, marginTop: 2 }}>{sub}</div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ border: `1px solid ${C.linha}`, borderRadius: 12, padding: '14px 16px', minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ fontSize: 14, fontWeight: 800, flex: 1 }}>Evolução da conversão</div>
+          {tend != null ? (
+            <span style={chip(seta(tend), tend > 0.05 ? C.okBg : tend < -0.05 ? C.veBg : '#f1f5f9')}>
+              {tend > 0.05 ? '▲ subindo' : tend < -0.05 ? '▼ caindo' : '= estável'} no período · {fmtPct(c1)} → {fmtPct(c2)}
+            </span>
+          ) : <span style={{ fontSize: 12, color: C.su }}>período curto para ver tendência</span>}
+        </div>
+        <div style={{ fontSize: 12, color: C.su, marginTop: 2, marginBottom: 8 }}>
+          Tendência = 1ª metade × 2ª metade do período, só com dias já maduros{recentes > 0 ? ` (os últimos ${Math.min(recentes, DIAS_MATURACAO)} dias ainda estão amadurecendo: a venda sai em média ${String(t.dias_ate_venda || 2.5).replace('.', ',')} dias depois do lead)` : ''}.
+        </div>
+        <GraficoConversao dias={dias} mobile={mobile} />
+      </div>
+
+      {!vendId && (
+        <div style={{ display: 'grid', gridTemplateColumns: mobile || time ? '1fr' : '1.6fr 1fr', gap: 14, alignItems: 'start' }}>
+          <div style={{ overflowX: 'auto', border: `1px solid ${C.linha}`, borderRadius: 12 }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 520 }}>
+              <thead><tr style={{ background: '#f8fafc' }}>{[['nome', 'Vendedora'], ['recebidos', 'Leads'], ['vendas', 'Assinados'], ['conv', 'Conversão']].map(([k, tt]) => (
+                <th key={k} onClick={() => setOrd(o => ({ k, desc: o.k === k ? !o.desc : k !== 'nome' }))}
+                  style={{ ...lbl, textAlign: k === 'nome' ? 'left' : 'right', padding: 10, cursor: 'pointer', whiteSpace: 'nowrap', color: ord.k === k ? C.tx : C.su, borderBottom: `1px solid ${C.linha}` }}>
+                  {tt}{ord.k === k ? (ord.desc ? ' ↓' : ' ↑') : ''}</th>))}</tr></thead>
+              <tbody>
+                {linhas.map(v => (
+                  <tr key={v.id} onClick={() => { setTime(v.time); setVendId(v.id) }} style={{ cursor: 'pointer' }} title="Clique para ver só esta vendedora">
+                    <td style={{ ...td, textAlign: 'left' }}><div style={{ fontWeight: 700 }}>{v.nome}</div><div style={{ fontSize: 11.5, color: C.su }}>{v.time}{empresa === 'Todos' ? ` · ${v.empresa}` : ''}{v.recebidos < 20 ? ' · poucos leads' : ''}</div></td>
+                    <td style={td}>{milhar(v.recebidos)}</td>
+                    <td style={{ ...td, fontWeight: 800, color: v.vendas ? C.ok : C.su }}>{v.vendas}</td>
+                    <td style={{ ...td, fontWeight: 800 }}>
+                      {!mobile && <span style={{ display: 'inline-block', width: 64, height: 6, background: C.linha, borderRadius: 99, marginRight: 8, verticalAlign: 'middle', overflow: 'hidden' }}><i style={{ display: 'block', height: '100%', width: `${Math.min(100, (v.conv / maxConv) * 100)}%`, background: C.ok, borderRadius: 99 }} /></span>}
+                      <span style={{ display: 'inline-block', minWidth: 42 }}>{fmtPct(convPct(v.vendas, v.recebidos))}</span>
+                    </td>
+                  </tr>
+                ))}
+                {!linhas.length && <tr><td colSpan={4} style={{ ...td, textAlign: 'center', color: C.su }}>Nenhum lead no período.</td></tr>}
+              </tbody>
+            </table>
+            <div style={{ fontSize: 11.5, color: C.su, padding: '8px 10px' }}>Clique numa vendedora para ver só ela. Quem recebeu menos de 20 leads fica no fim.</div>
+          </div>
+          {!time && (
+            <div style={{ border: `1px solid ${C.linha}`, borderRadius: 12, padding: '14px 16px' }}>
+              <div style={{ fontSize: 14, fontWeight: 800 }}>Por equipe</div>
+              <div style={{ fontSize: 12, color: C.su, marginTop: 2 }}>Clique para filtrar</div>
+              {times.map(x => (
+                <div key={x.time} onClick={() => setTime(x.time)} style={{ marginTop: 10, cursor: 'pointer' }}>
+                  <div style={{ display: 'flex', gap: 8, fontSize: 13 }}>
+                    <span style={{ flex: 1, minWidth: 0, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.time}</span>
+                    <span style={{ color: C.su }}>{x.vendas}/{milhar(x.recebidos)}</span><b style={{ minWidth: 44, textAlign: 'right' }}>{fmtPct(convPct(x.vendas, x.recebidos))}</b>
+                  </div>
+                  <div style={{ marginTop: 4 }}><Barra v={x.conv} max={maxTime} cor={x.empresa === 'RT' ? '#8b5cf6' : C.az} /></div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function PainelLeads() {
   const mobile = useIsMobile()
   const [hoje, setHoje] = useState(null)
   const [erro, setErro] = useState('')
-  const [aba, setAba] = useState('qualidade')
+  const [aba, setAba] = useState('conversao')
+  const [empresa, setEmpresa] = useState('KR')   // 30/11/2026: KR | RT | Todos (padrao KR)
   const [per, setPer] = useState('mes')
   const [datas, setDatas] = useState({ de: somaDias(hojeISO(), -6), ate: hojeISO() })
   const [rel, setRel] = useState(null)
@@ -245,16 +458,17 @@ export default function PainelLeads() {
   const avisar = useCallback((t) => { setToast(t); setTimeout(() => setToast(''), 3500) }, [])
 
   const carregarHoje = useCallback(async () => {
-    const { data, error } = await supabase.rpc('retroativo_painel_hoje')
+    const { data, error } = await supabase.rpc('retroativo_painel_hoje', { p_empresa: empresa })
     if (error || !data?.ok) { setErro(error?.message || data?.erro || 'erro'); return }
     setErro(''); setHoje(data)
-  }, [])
+  }, [empresa])
   useEffect(() => { carregarHoje() }, [carregarHoje])
   useEffect(() => { const t = setInterval(carregarHoje, 60000); return () => clearInterval(t) }, [carregarHoje])
 
   const intervalo = useMemo(() => {
     const h = hojeISO()
     if (per === 'hoje') return { de: h, ate: h }
+    if (per === 'semana') { const dw = new Date(h + 'T12:00:00').getDay(); return { de: somaDias(h, -((dw + 6) % 7)), ate: h } }
     if (per === '7d') return { de: somaDias(h, -6), ate: h }
     if (per === 'mes') return { de: h.slice(0, 8) + '01', ate: h }
     if (per === '30d') return { de: somaDias(h, -29), ate: h }
@@ -267,11 +481,11 @@ export default function PainelLeads() {
     const [de, ate] = intervalo.de <= intervalo.ate ? [intervalo.de, intervalo.ate] : [intervalo.ate, intervalo.de]
     const n = ++pedidoRel.current
     setCarregandoRel(true)
-    const { data, error } = await supabase.rpc('retroativo_painel_periodo', { p_ini: de, p_fim: ate })
+    const { data, error } = await supabase.rpc('retroativo_painel_periodo', { p_ini: de, p_fim: ate, p_empresa: empresa })
     if (n !== pedidoRel.current) return            // trocou o periodo no meio: ignora a resposta velha
     setCarregandoRel(false)
     if (!error && data?.ok) setRel(data)
-  }, [intervalo])
+  }, [intervalo, empresa])
   useEffect(() => { carregarRel() }, [carregarRel])
 
   const vend = useMemo(() => (hoje?.vendedoras || []), [hoje])
@@ -384,29 +598,42 @@ export default function PainelLeads() {
             </span>
           </div>
         </div>
+        <div role="group" aria-label="Empresa" style={{ display: 'inline-flex', background: '#f1f5f9', borderRadius: 10, padding: 3, gap: 2 }}>
+          {[['KR', 'KR'], ['RT', 'RT'], ['Todos', 'Todos']].map(([k, t]) => (
+            <button key={k} onClick={() => setEmpresa(k)} aria-pressed={empresa === k}
+              style={{ border: 'none', cursor: 'pointer', fontFamily: 'inherit', padding: '7px 14px', borderRadius: 8, fontWeight: 800, fontSize: 13,
+                background: empresa === k ? '#fff' : 'transparent', color: empresa === k ? (k === 'RT' ? C.rx : C.az) : C.su, boxShadow: empresa === k ? '0 1px 3px rgba(15,23,42,.12)' : 'none' }}>{t}</button>
+          ))}
+        </div>
         <button style={btn()} onClick={() => { carregarHoje(); carregarRel() }}>↻ Atualizar</button>
         <button style={btn(C.az, true)} onClick={() => setModal({ tipo: 'enviar', vend: '', qtd: '1', motivo: '' })}>＋ Enviar lead manualmente</button>
       </div>
 
-      {/* ---------- números do dia: uma faixa só */}
-      <div style={{ ...cardP, padding: mobile ? 0 : '16px 4px', display: 'grid', gridTemplateColumns: mobile ? '1fr 1fr' : '1.5fr 1fr 1fr 1fr 1fr' }}>
-        <Kpi mobile={mobile} rotulo="Entregues hoje · KR" valor={entreguesKR} extra={<span style={{ fontSize: 15, color: C.su, fontWeight: 700 }}> / {cotaTotal}</span>}>
-          <div style={{ marginTop: 9 }}><Barra v={entreguesKR} max={cotaTotal} cor={entreguesKR >= cotaTotal ? C.ok : C.az} /></div>
-          <div style={{ fontSize: 12, color: C.su, marginTop: 6 }}>{timesBatidos} de {cartoes.length} times bateram a cota</div>
-        </Kpi>
-        <Kpi mobile={mobile} borda rotulo="RT hoje" valor={entreguesRT} cor={C.rx}>
-          <div style={{ fontSize: 12, color: C.su, marginTop: 4 }}>{hoje.rt_saldo ? `faltam ${hoje.rt_saldo} da KR p/ RT` : 'sem compensação pendente'}</div>
-        </Kpi>
-        <Kpi mobile={mobile} borda rotulo="Na fila" valor={(disp.kr || 0) + (disp.rt || 0)} cor={C.az}>
-          <div style={{ fontSize: 12, color: C.su, marginTop: 4 }}>aprovados · KR {disp.kr || 0} · RT {disp.rt || 0}</div>
-        </Kpi>
-        <Kpi mobile={mobile} borda rotulo={`Tabulação ${ddmm(hoje.ontem)}`} valor={`${pctTab}%`} cor={corTab}>
-          <div style={{ fontSize: 12, color: C.su, marginTop: 4 }}>{tabOntem.tabulados} de {tabOntem.total} leads</div>
-        </Kpi>
-        <Kpi mobile={mobile} borda rotulo="Precisam de você" valor={nAcao} cor={nAcao ? C.ve : C.ok}>
-          <div style={{ fontSize: 12, color: C.su, marginTop: 4 }}>{nAcao ? `${travadas.length} ${travadas.length === 1 ? 'travada' : 'travadas'} · ${reposicoes.length} ${reposicoes.length === 1 ? 'reposição' : 'reposições'}` : 'tudo em dia'}</div>
-        </Kpi>
-      </div>
+      {/* ---------- números do dia: uma faixa só (30/11/2026: muda conforme a empresa escolhida) */}
+      {(() => {
+        const ks = []
+        if (empresa !== 'RT') ks.push(
+          <Kpi key="kr" mobile={mobile} rotulo="Entregues hoje · KR" valor={entreguesKR} extra={<span style={{ fontSize: 15, color: C.su, fontWeight: 700 }}> / {cotaTotal}</span>}>
+            <div style={{ marginTop: 9 }}><Barra v={entreguesKR} max={cotaTotal} cor={entreguesKR >= cotaTotal ? C.ok : C.az} /></div>
+            <div style={{ fontSize: 12, color: C.su, marginTop: 6 }}>{timesBatidos} de {cartoes.length} times bateram a cota</div>
+          </Kpi>)
+        if (empresa !== 'KR') ks.push(
+          <Kpi key="rt" mobile={mobile} borda={ks.length > 0} rotulo="Entregues hoje · RT" valor={entreguesRT} cor={C.rx}>
+            <div style={{ fontSize: 12, color: C.su, marginTop: 4 }}>{hoje.rt_saldo ? `faltam ${hoje.rt_saldo} da KR p/ RT` : 'sem cota diária'}</div>
+          </Kpi>)
+        const fila = empresa === 'KR' ? (disp.kr || 0) : empresa === 'RT' ? (disp.rt || 0) : (disp.kr || 0) + (disp.rt || 0)
+        ks.push(
+          <Kpi key="fila" mobile={mobile} borda rotulo="Na fila" valor={fila} cor={C.az}>
+            <div style={{ fontSize: 12, color: C.su, marginTop: 4 }}>{empresa === 'Todos' ? `aprovados · KR ${disp.kr || 0} · RT ${disp.rt || 0}` : `aprovados ${empresa}`}</div>
+          </Kpi>,
+          <Kpi key="tab" mobile={mobile} borda rotulo={`Tabulação ${ddmm(hoje.ontem)}`} valor={`${pctTab}%`} cor={corTab}>
+            <div style={{ fontSize: 12, color: C.su, marginTop: 4 }}>{tabOntem.tabulados} de {tabOntem.total} leads</div>
+          </Kpi>,
+          <Kpi key="acao" mobile={mobile} borda rotulo="Precisam de você" valor={nAcao} cor={nAcao ? C.ve : C.ok}>
+            <div style={{ fontSize: 12, color: C.su, marginTop: 4 }}>{nAcao ? `${travadas.length} ${travadas.length === 1 ? 'travada' : 'travadas'} · ${reposicoes.length} ${reposicoes.length === 1 ? 'reposição' : 'reposições'}` : 'tudo em dia'}</div>
+          </Kpi>)
+        return <div style={{ ...cardP, padding: mobile ? 0 : '16px 4px', display: 'grid', gridTemplateColumns: mobile ? '1fr 1fr' : `1.5fr repeat(${ks.length - 1}, 1fr)` }}>{ks}</div>
+      })()}
 
       {/* ---------- precisa de você: só aparece quando tem algo */}
       {nAcao > 0 && (
@@ -485,12 +712,12 @@ export default function PainelLeads() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '14px 16px', borderBottom: `1px solid ${C.linha}` }}>
           <div style={{ fontSize: 16, fontWeight: 800, marginRight: 4 }}>Relatórios</div>
           <div style={{ display: 'inline-flex', background: '#f1f5f9', borderRadius: 10, padding: 3, gap: 2, flexWrap: 'wrap' }}>
-            {[['qualidade', 'Qualidade dos leads'], ['vendedoras', 'Vendedoras'], ['recebidos', 'Recebidos por dia']].map(([k, t]) => (
+            {[['conversao', 'Conversão'], ['qualidade', 'Qualidade dos leads'], ['vendedoras', 'Vendedoras'], ['recebidos', 'Recebidos por dia']].map(([k, t]) => (
               <button key={k} onClick={() => setAba(k)} style={{ border: 'none', cursor: 'pointer', fontFamily: 'inherit', padding: '7px 12px', borderRadius: 8, fontWeight: 700, fontSize: 13, background: aba === k ? '#fff' : 'transparent', color: aba === k ? C.tx : C.su, boxShadow: aba === k ? '0 1px 3px rgba(15,23,42,.12)' : 'none' }}>{t}</button>
             ))}
           </div>
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-            {[['hoje', 'Hoje'], ['7d', '7 dias'], ['mes', 'Este mês'], ['30d', '30 dias'], ['datas', 'Escolher datas']].map(([k, t]) => (
+            {[['hoje', 'Hoje'], ['semana', 'Esta semana'], ['7d', '7 dias'], ['mes', 'Este mês'], ['30d', '30 dias'], ['datas', 'Escolher datas']].map(([k, t]) => (
               <button key={k} onClick={() => setPer(k)} style={{ ...btn(per === k ? C.az : C.su, per === k), padding: '6px 11px', fontSize: 12.5, borderRadius: 99 }}>{t}</button>
             ))}
             {per === 'datas' && <>
@@ -505,15 +732,17 @@ export default function PainelLeads() {
         {rel && (
           <div style={{ padding: 16, opacity: carregandoRel ? 0.5 : 1, transition: 'opacity .2s' }}>
             <div style={{ fontSize: 12.5, color: C.su, marginBottom: 12 }}>
-              Leads entregues de <b style={{ color: C.tx }}>{ddmm(rel.ini)}</b> a <b style={{ color: C.tx }}>{ddmm(rel.fim)}</b>{carregandoRel ? ' · atualizando…' : ''}
+              Leads entregues de <b style={{ color: C.tx }}>{ddmm(rel.ini)}</b> a <b style={{ color: C.tx }}>{ddmm(rel.fim)}</b> · {empresa === 'Todos' ? 'KR e RT' : empresa}{carregandoRel ? ' · atualizando…' : ''}
             </div>
+
+            {aba === 'conversao' && <Conversao intervalo={intervalo} empresa={empresa} mobile={mobile} />}
 
             {aba === 'qualidade' && (
               <div style={{ display: 'grid', gap: 14 }}>
                 <div style={{ display: 'grid', gridTemplateColumns: mobile ? '1fr 1fr' : 'repeat(4, 1fr)', gap: 10 }}>
                   {[
                     ['Leads recebidos', milhar(totalRel), C.tx, 'no período'],
-                    ['Viraram venda', milhar(cats.venda), C.ok, `${pctTxt(cats.venda, totalRel)} dos leads`],
+                    ['Viraram cadastro', milhar(cats.venda), C.ok, `${pctTxt(cats.venda, totalRel)} dos leads · contrato assinado: aba Conversão`],
                     ['Lead ruim', milhar(nRuim), C.ve, `${pctTxt(nRuim, totalRel)} · telefone errado, sem direito, homem ou negado`],
                     ['Ainda sem tabulação', milhar(nPend), nPend ? C.la : C.ok, `${pctTxt(nPend, totalRel)} dos leads`],
                   ].map(([r, v, cor, sub]) => (
