@@ -6,7 +6,7 @@ import { hexA, estiloCard as card, fmtData, hojeISO, useIsMobile } from './Proto
 // So LE o que o Acompanhamento ja tem (rpc posdef_lista). Nao muda nada no banco.
 // Mesma regra do PosDeferimento.js: inadimplente = passou 4 dias da data do pagamento sem pagar;
 // taxa = inadimplentes / (pagaram + inadimplentes); conta pela DATA AGENDADA do pagamento.
-// Limite 20%: laranja a partir de 15%, vermelho em 20% ou mais. RT fica de fora.
+// Limite 20%: laranja a partir de 15%, vermelho em 20% ou mais. 30/11/2026 (Bruno): a RT entrou como time proprio.
 // Times = os responsaveis de cada vendedora (mesma tabela fin_time_responsavel).
 
 const DIAS_INADIMPLENTE = 4
@@ -17,6 +17,7 @@ const TIMES = [
   { k: 'egle', nome: 'Egle', ids: ['6db43f01-71e6-4972-b84e-eb49375e8e70'] },
   { k: 'jose', nome: 'José', ids: ['a3b8aea4-1b5f-45cb-ba06-192a99bdbf85'] },
   { k: 'leandro', nome: 'Leandro', ids: ['84461a51-1aff-4c54-839b-e10a12f5ae5b'] },
+  { k: 'rt', nome: 'RT', ids: [RT_ID] },   // 30/11/2026 (Bruno): RT no painel (time do Ronaldo / RT CRÉDITOS)
 ]
 const SEM_TIME = { k: 'outro', nome: 'Sem time' }
 const AMOSTRA_MIN = 5   // menos que isso de vencidos = taxa pouco confiavel
@@ -246,7 +247,7 @@ export default function PainelInadimplencia() {
     setLista((Array.isArray(data) ? data : [])
       .map(c => (!c.extrato_em && ['deferido', 'carta', 'extrato', 'prevsempre'].includes(c.etapa) && c.data_pagamento) ? { ...c, data_pagamento: null } : c)
       .map(c => ({ ...c, _time: timeDe(c) }))
-      .filter(c => c._time !== 'rt' && c.etapa !== 'cancelado'))
+      .filter(c => c.etapa !== 'cancelado'))   // 30/11/2026: a RT deixou de ser tirada daqui
   }, [])
   useEffect(() => { carregar() }, [carregar])
   useEffect(() => { const t = setInterval(carregar, 60000); return () => clearInterval(t) }, [carregar])
@@ -369,7 +370,7 @@ export default function PainelInadimplencia() {
     <div style={{ display: 'grid', gap: 0, color: C.tx }}>
       <div style={{ marginBottom: 12 }}>
         <h1 style={{ fontSize: 23, fontWeight: 800, margin: 0 }}>📉 Inadimplência</h1>
-        <div style={{ fontSize: 13, color: C.su, marginTop: 3 }}>Inadimplente = {DIAS_INADIMPLENTE} dias depois da data do pagamento sem pagar · conta pela data agendada · limite 20% (laranja a partir de 15%) · RT fora</div>
+        <div style={{ fontSize: 13, color: C.su, marginTop: 3 }}>Inadimplente = {DIAS_INADIMPLENTE} dias depois da data do pagamento sem pagar · conta pela data agendada · limite 20% (laranja a partir de 15%)</div>
       </div>
 
       {/* ---------------- filtros */}
