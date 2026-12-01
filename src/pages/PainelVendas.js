@@ -3,6 +3,8 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/AuthContext'
 import ModalNovaVenda from '../components/ModalNovaVenda'
 import FichaCliente from '../components/FichaCliente'
+// 01/12/2026 (Bruno): abas de comissao (Minhas comissoes, Cobrar clientes, Meu time) + comissao do sistema na aba de vendas
+import ComissoesPainel, { MenuComissoes, SECOES, useSondaComissao, useMapaComissao, CelulaComissao, useResumoComissao } from './ComissoesPainel'
 
 // 31/08 v3 — retrabalho pedido pelo Bruno: "os números parecem estar mt confusos".
 //
@@ -478,6 +480,9 @@ function TabelaVendas({ lista, comVendedor, aoAbrir, filtro, setFiltro, titulo, 
   const base = emBusca ? achados : filtraTexto(lista, busca)
   const visivel = aplicaFiltro(base, filtro)
   const termo = (busca || '').trim()
+  // 01/12/2026 (Bruno): a comissao antiga (R$ 50 por venda) estava desatualizada. A coluna mostra o valor
+  // do time (fin_times, o mesmo do relatorio de sexta) e a situacao do contrato daquela venda.
+  const mapaCom = useMapaComissao(visivel)
   return (
     <div style={s.bloco}>
       <div style={s.tabelaTopo}>
@@ -574,9 +579,7 @@ function TabelaVendas({ lista, comVendedor, aoAbrir, filtro, setFiltro, titulo, 
                     )}
                   </td>
                   <td style={s.tdNum}>
-                    {v.conta_comissao === false
-                      ? <span style={s.tag}>histórico</span>
-                      : dinheiro(v.comissao)}
+                    <CelulaComissao info={mapaCom[String(v.id)]} />
                   </td>
                   {/* 31/08: o painel também serve de anotação, então dá para desfazer
                       o que você mesmo anotou. Quem diz se pode é o banco (pode_editar),
@@ -605,7 +608,7 @@ function TabelaVendas({ lista, comVendedor, aoAbrir, filtro, setFiltro, titulo, 
   )
 }
 
-export default function PainelVendas() {
+function AbaVendas() {
   const { profile } = useAuth()
   const ehAdmin = profile?.role === 'admin'
 
@@ -767,6 +770,9 @@ export default function PainelVendas() {
   const produtosPeriodo = painel?.produtos_periodo || []
   const rotPer = rotuloPeriodo(periodo, ini, fim)
 
+  // 01/12/2026 (Bruno): comissao do sistema (contratos pagos x valor do time) no lugar da antiga
+  const resumoCom = useResumoComissao(ehAdmin, ini, fim)
+
   const mt = meu?.periodo_totais
   const mAnt = meu?.anterior
   const mDelta = useMemo(() => {
@@ -828,7 +834,7 @@ export default function PainelVendas() {
         {totalGargalo > 0 && (
           <div style={s.faixa('alerta')}>
             <b>{inteiro(totalGargalo)} cliente(s)</b> entregues esperando alguém dizer se o advogado
-            aceitou. Sem essa decisão a venda não fecha e a comissão não sai.
+            aceitou. Sem essa decisão a venda não fecha.
             {gargalo.map((g, i) => (
               <span key={i}> · <b>{g.dono}</b>: {g.qtd} (há {g.mais_antiga_dias}d)</span>
             ))}
@@ -890,12 +896,10 @@ export default function PainelVendas() {
             </div>
 
             <div style={s.kpi}>
-              <div style={{ ...s.kpiNum, fontSize: 21 }}>{dinheiro(t?.comissao)}</div>
-              <div style={s.kpiLab}>comissão a pagar</div>
+              <div style={{ ...s.kpiNum, fontSize: 21 }}>{resumoCom ? dinheiro(resumoCom.faturado) : '—'}</div>
+              <div style={s.kpiLab}>comissão faturada</div>
               <div style={{ ...s.kpiPe, color: COR_FRACA }}>
-                {Number(t?.comissao_paga || 0) > 0
-                  ? <>{dinheiro(t.comissao_paga)} já paga</>
-                  : 'nada pago ainda'}
+                {resumoCom ? <>{inteiro(resumoCom.pagos)} contrato(s) pago(s) · {dinheiro(resumoCom.aCaminho)} a caminho</> : 'carregando...'}
               </div>
             </div>
 
@@ -930,8 +934,8 @@ export default function PainelVendas() {
             como venda, ou uma indicação nova. O que o contrato movimenta sozinho continua
             valendo no CRM, mas <b>não entra nesta contagem</b>.
             <br />Uma venda entra como <b>esperando decisão</b> quando é anotada. Quando o vendedor do
-            advogado decide, ela vira <b>aprovada</b> (gera comissão) ou <b>barrada</b> (não gera).
-            Os três somados dão o total anotado no período, e só o primeiro vira dinheiro.
+            advogado decide, ela vira <b>aprovada</b> ou <b>barrada</b>.
+            Os três somados dão o total anotado no período. A comissão é do contrato pago: aparece na aba Minhas comissões.
             <br /><b>Sem comprovante</b> é diferente: a venda nem chega ao advogado até alguém
             anexar o papel — é a fila que depende só de você.
           </div>
@@ -1031,9 +1035,11 @@ export default function PainelVendas() {
             )}
           </div>
           <div style={s.kpi}>
-            <div style={{ ...s.kpiNum, fontSize: 24 }}>{dinheiro(mt?.comissao)}</div>
-            <div style={s.kpiLab}>comissão do período</div>
-            <div style={{ ...s.kpiPe, color: COR_FRACA }}>só do que o advogado aceitou</div>
+            <div style={{ ...s.kpiNum, fontSize: 24 }}>{resumoCom ? dinheiro(resumoCom.faturado) : '—'}</div>
+            <div style={s.kpiLab}>comissão faturada no período</div>
+            <div style={{ ...s.kpiPe, color: COR_FRACA }}>
+              {resumoCom ? <>{inteiro(resumoCom.pagos)} contrato(s) pago(s) · {dinheiro(resumoCom.aCaminho)} a caminho</> : 'contratos em que a cliente pagou'}
+            </div>
           </div>
           <div style={s.kpi}>
             <div style={{ ...s.kpiNum, color: Number(mt?.barradas) > 0 ? COR_BARRADA : COR_TEXTO }}>
@@ -1106,8 +1112,8 @@ export default function PainelVendas() {
           aoAbrir={(v) => setFichaVenda(v)}
           aoCancelar={cancelarVenda} aoExcluir={excluirVenda}
           subtitulo={<div style={s.nota}>
-            Só gera comissão o que o advogado aceitou. Enquanto ele não decide,
-            você pode cancelar ou apagar o que anotou.
+            A comissão de cada venda aparece quando a cliente paga o contrato. Enquanto o advogado
+            não decide, você pode cancelar ou apagar o que anotou.
           </div>} />
       </>)}
 
@@ -1125,6 +1131,35 @@ export default function PainelVendas() {
           aoFechar={() => setModalVenda(false)}
           aoSalvar={() => carregar()} />
       )}
+    </div>
+  )
+}
+
+// ===== 01/12/2026 (Bruno): PAINEL DE VENDAS com abas de comissão =====
+// A tela de vendas de antes continua IGUAL na aba "Vendas". As outras abas vêm do ComissoesPainel.js.
+// Menu flutuante: abas + atalhos das seções. Abre em "Minhas comissões" para quem tem contrato,
+// em "Meu time" para supervisor sem contrato próprio e em "Vendas" para o admin.
+export default function PainelVendas() {
+  const { profile } = useAuth()
+  const ehAdmin = profile?.role === 'admin'
+  const sonda = useSondaComissao()
+  const [aba, setAba] = useState(null)
+  useEffect(() => {
+    if (aba != null || !sonda.pronto) return
+    setAba(ehAdmin ? 'vendas' : sonda.temContratos ? 'comissoes' : sonda.temTime ? 'time' : 'vendas')
+  }, [aba, sonda, ehAdmin])
+  if (!sonda.pronto) return <div style={{ padding: 24, fontSize: 13, color: COR_FRACA }}>Carregando...</div>
+  const atual = aba || 'vendas'
+  const abas = [['vendas', '💵 Vendas']]
+  if (sonda.temContratos) {
+    abas.push(['comissoes', '💰 Minhas comissões', sonda.confirmar, '#b91c1c'])
+    abas.push(['cobrar', '📞 Cobrar clientes', sonda.emRisco, '#b45309'])
+  }
+  if (sonda.temTime) abas.push(['time', ehAdmin ? '👥 Times' : '👥 Meu time', sonda.conferir, '#2563eb'])
+  return (
+    <div>
+      {abas.length > 1 && <MenuComissoes aba={atual} setAba={setAba} abas={abas} secoes={atual === 'comissoes' ? SECOES : null} />}
+      {atual === 'vendas' ? <AbaVendas /> : <ComissoesPainel aba={atual} setAba={setAba} />}
     </div>
   )
 }
