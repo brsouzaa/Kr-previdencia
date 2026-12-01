@@ -95,35 +95,73 @@ const s = {
   secao: { scrollMarginTop: 86, marginBottom: 14 },
 }
 
-// ================================================================== MENU FLUTUANTE
-// Uma barra só, fixa no topo enquanto rola: as abas à esquerda e, na aba de comissões, os atalhos das seções.
+// ================================================================== MENU FLUTUANTE (cabeçalho fixo)
+// Fica preso no topo enquanto rola: linha 1 = abas (+ atalhos das seções); linha 2 = filtros (período e, no time,
+// time/vendedora). O período vale para todas as abas de comissão ao mesmo tempo.
 export const SECOES = [['cm-resumo', 'Resumo'], ['cm-evolucao', 'Evolução'], ['cm-contratos', 'Clientes'], ['cm-comissoes', 'Comissões']]
-export function MenuComissoes({ aba, setAba, abas, secoes }) {
+export const FILTRO_INICIAL = { per: 'mes', datas: {}, time: '', vend: null }
+export function MenuComissoes({ aba, setAba, abas, secoes, filtro, setFiltro, opcoes }) {
   const ir = (id) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
+  const comFiltro = aba !== 'vendas' && filtro && setFiltro
+  const [ini, fim] = comFiltro ? faixa(filtro.per, filtro.datas) : []
+  const ehTime = aba === 'time'
+  const vends = (opcoes?.vendedoras || []).filter(v => !filtro?.time || v.time_chave === filtro.time)
+  const sel = { ...s.data, padding: '5px 8px', fontSize: 12, background: '#fff', maxWidth: 210 }
   return (
     <div style={{ position: 'sticky', top: 8, zIndex: 30, marginBottom: 14 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: 5, borderRadius: 14, overflowX: 'auto', scrollbarWidth: 'none',
-        background: 'rgba(255,255,255,.94)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)',
+      <div style={{ borderRadius: 14, background: 'rgba(255,255,255,.95)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)',
         border: `0.5px solid ${C.linha}`, boxShadow: '0 6px 22px rgba(15,23,42,.10)' }}>
-        {abas.map(([k, rot, badge, corBadge]) => (
-          <button key={k} onClick={() => { setAba(k); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
-            style={{ ...s.chip, border: 'none', padding: '8px 13px', fontSize: 12.5, display: 'inline-flex', alignItems: 'center', gap: 6,
-              ...(aba === k ? s.chipOn : { background: 'transparent' }) }}>
-            {rot}
-            {badge > 0 && <span style={{ minWidth: 18, height: 18, borderRadius: 9, padding: '0 5px', fontSize: 10.5, fontWeight: 800,
-              display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#fff', background: corBadge || C.ambar }}>{badge}</span>}
-          </button>
-        ))}
-        {secoes && secoes.length > 0 && <span style={{ width: 1, alignSelf: 'stretch', background: C.linha, margin: '4px 4px' }} />}
-        {(secoes || []).map(([id, rot]) => (
-          <button key={id} onClick={() => ir(id)} style={{ ...s.chip, border: 'none', background: 'transparent', color: C.suave, fontWeight: 600, padding: '8px 10px' }}>{rot}</button>
-        ))}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: 5, overflowX: 'auto', scrollbarWidth: 'none' }}>
+          {abas.map(([k, rot, badge, corBadge]) => (
+            <button key={k} onClick={() => { setAba(k); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
+              style={{ ...s.chip, border: 'none', padding: '8px 13px', fontSize: 12.5, display: 'inline-flex', alignItems: 'center', gap: 6,
+                ...(aba === k ? s.chipOn : { background: 'transparent' }) }}>
+              {rot}
+              {badge > 0 && <span style={{ minWidth: 18, height: 18, borderRadius: 9, padding: '0 5px', fontSize: 10.5, fontWeight: 800,
+                display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#fff', background: corBadge || C.ambar }}>{badge}</span>}
+            </button>
+          ))}
+          {secoes && secoes.length > 0 && <span style={{ width: 1, alignSelf: 'stretch', background: C.linha, margin: '4px 4px' }} />}
+          {(secoes || []).map(([id, rot]) => (
+            <button key={id} onClick={() => ir(id)} style={{ ...s.chip, border: 'none', background: 'transparent', color: C.suave, fontWeight: 600, padding: '8px 10px' }}>{rot}</button>
+          ))}
+        </div>
+        {comFiltro && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', padding: '6px 10px 8px', borderTop: `0.5px solid ${C.linha}` }}>
+            <span style={{ fontSize: 11, fontWeight: 700, color: C.fraco, textTransform: 'uppercase', letterSpacing: '.4px', marginRight: 2 }}>Período</span>
+            {PERIODOS.map(([v, l]) => (
+              <button key={v} style={{ ...s.chip, padding: '4px 10px', fontSize: 11.5, ...(filtro.per === v ? s.chipOn : {}) }}
+                onClick={() => setFiltro({ ...filtro, per: v })}>{l}</button>
+            ))}
+            {filtro.per === 'custom' && (<>
+              <input type="date" style={sel} value={filtro.datas.ini || ini} onChange={e => setFiltro({ ...filtro, datas: { ...filtro.datas, ini: e.target.value } })} />
+              <span style={{ color: C.fraco, fontSize: 12 }}>até</span>
+              <input type="date" style={sel} value={filtro.datas.fim || fim} onChange={e => setFiltro({ ...filtro, datas: { ...filtro.datas, fim: e.target.value } })} />
+            </>)}
+            <span style={{ fontSize: 11.5, color: C.suave }}>{ddmm(ini)} a {ddmm(fim)}</span>
+            {ehTime && (opcoes?.admin || vends.length > 0) && <span style={{ width: 1, height: 20, background: C.linha, margin: '0 4px' }} />}
+            {ehTime && opcoes?.admin && (
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700, color: C.fraco, textTransform: 'uppercase', letterSpacing: '.4px' }}>Time
+                <select value={filtro.time} onChange={e => setFiltro({ ...filtro, time: e.target.value, vend: null })} style={sel}>
+                  <option value="">Todos os times</option>
+                  {(opcoes.times || []).filter(t => t.chave).map(t => <option key={t.chave} value={t.chave}>{t.nome}</option>)}
+                </select></label>
+            )}
+            {ehTime && vends.length > 0 && (
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700, color: C.fraco, textTransform: 'uppercase', letterSpacing: '.4px' }}>Vendedora
+                <select value={filtro.vend || ''} onChange={e => setFiltro({ ...filtro, vend: e.target.value || null })} style={sel}>
+                  <option value="">Todas (visão do time)</option>
+                  {vends.map(v => <option key={v.vid} value={v.vid}>{v.nome}{opcoes?.admin && !filtro.time ? ` · ${v.time_nome}` : ''}</option>)}
+                </select></label>
+            )}
+          </div>
+        )}
       </div>
     </div>
   )
 }
 
-// sonda leve para o menu: tem contrato? tem time? quantas em risco / para conferir?
+// sonda leve para o menu: tem contrato? tem time? quantas em risco / para conferir? (e as opções dos filtros)
 export function useSondaComissao() {
   const [r, setR] = useState({ pronto: false })
   useEffect(() => {
@@ -132,29 +170,13 @@ export function useSondaComissao() {
       if (!vivo) return
       const mm = m.data?.ok ? m.data : null, tt = t.data?.ok ? t.data : null
       setR({ pronto: true, temContratos: (mm?.contratos || []).length > 0, emRisco: Number(mm?.quadros?.em_risco || 0),
-        confirmar: Number(mm?.quadros?.confirmar_pendente || 0), temTime: !!tt, conferir: (tt?.conferir || []).filter(c => c.pode_conferir).length })
+        confirmar: Number(mm?.quadros?.confirmar_pendente || 0), temTime: !!tt, conferir: (tt?.conferir || []).filter(c => c.pode_conferir).length,
+        admin: !!tt?.admin, times: tt?.times || [],
+        vendedoras: (tt?.vendedoras || []).map(v => ({ vid: v.vid, nome: v.nome, time_chave: v.time_chave, time_nome: v.time_nome })).sort((a, b) => String(a.nome).localeCompare(String(b.nome))) })
     }, () => vivo && setR({ pronto: true }))
     return () => { vivo = false }
   }, [])
   return r
-}
-
-// ------------------------------------------------------------------ filtro de período (igual nas três abas)
-function FiltroPeriodo({ per, setPer, datas, setDatas, ini, fim, extra }) {
-  return (
-    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
-      {PERIODOS.map(([v, l]) => (
-        <button key={v} style={{ ...s.chip, ...(per === v ? s.chipOn : {}) }} onClick={() => setPer(v)}>{l}</button>
-      ))}
-      {per === 'custom' && (<>
-        <input type="date" style={s.data} value={datas.ini || ini} onChange={e => setDatas({ ...datas, ini: e.target.value })} />
-        <span style={{ color: C.fraco, fontSize: 12 }}>até</span>
-        <input type="date" style={s.data} value={datas.fim || fim} onChange={e => setDatas({ ...datas, fim: e.target.value })} />
-      </>)}
-      <span style={{ fontSize: 11.5, color: C.fraco, marginLeft: 4 }}>de <b>{ddmm(ini)}</b> a <b>{ddmm(fim)}</b></span>
-      {extra}
-    </div>
-  )
 }
 
 // ------------------------------------------------------------------ quadros (KPIs)
@@ -200,7 +222,7 @@ function GraficoFaturamento({ meses, valorContrato, comRecebido = true }) {
       </div>
       <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 11.5, color: C.suave, marginTop: 8 }}>
         <span><span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 3, background: C.azul, marginRight: 5 }} />{semValor ? 'contratos pagos' : 'faturado (contratos pagos × valor do time)'}</span>
-        {!semValor && comRecebido && <span><span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 3, background: '#1baf7a', marginRight: 5 }} />recebido (você confirmou)</span>}
+        {!semValor && comRecebido && <span><span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 3, background: '#1baf7a', marginRight: 5 }} />recebido (confirmado pela vendedora)</span>}
       </div>
     </div>
   )
@@ -538,10 +560,8 @@ function ListaRecebimentos({ contratos, valor, ini, fim, podeAgir, onFeito, toas
   )
 }
 
-function VisaoVendedora({ vend, somenteLeitura, aoVoltar, irCobrar }) {
-  const [per, setPer] = useState('mes')
-  const [datas, setDatas] = useState({})
-  const [ini, fim] = faixa(per, datas)
+function VisaoVendedora({ vend, filtro, somenteLeitura, irCobrar, trilha }) {
+  const [ini, fim] = faixa(filtro.per, filtro.datas)
   const { d, erro, carregando, carregar } = useMinha(ini, fim, vend)
   const [sit, setSit] = useState('todos')
   const [pagou, setPagou] = useState(null)
@@ -566,7 +586,7 @@ function VisaoVendedora({ vend, somenteLeitura, aoVoltar, irCobrar }) {
       {toastNode}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
         <div>
-          {aoVoltar && <button onClick={aoVoltar} style={{ ...s.chip, marginBottom: 8 }}>← voltar ao time</button>}
+          {trilha}
           <div style={{ fontSize: 19, fontWeight: 650, color: C.texto }}>{vend ? `💰 ${d.vendedora?.nome}` : '💰 Minhas comissões'}</div>
           <div style={{ fontSize: 12.5, color: C.suave, marginTop: 3 }}>
             {d.vendedora?.time} · {valor == null ? 'sem valor de comissão definido' : <><b>{reais(valor)}</b> por contrato pago (o mesmo do relatório de sexta)</>}
@@ -574,8 +594,6 @@ function VisaoVendedora({ vend, somenteLeitura, aoVoltar, irCobrar }) {
           </div>
         </div>
       </div>
-      <FiltroPeriodo per={per} setPer={setPer} datas={datas} setDatas={setDatas} ini={ini} fim={fim} />
-
       {podeAgir && Number(q.confirmar_pendente) > 0 && (
         <div style={s.faixa('alerta')}>Você tem <b>{q.confirmar_pendente}</b> comissão(ões) de sexta que já passou sem confirmar.
           <button style={{ ...s.chip, marginLeft: 8 }} onClick={() => document.getElementById('cm-comissoes')?.scrollIntoView({ behavior: 'smooth' })}>confirmar agora</button></div>
@@ -595,7 +613,7 @@ function VisaoVendedora({ vend, somenteLeitura, aoVoltar, irCobrar }) {
             pe={`${inteiro(q.indeferidos)} indeferido(s) · ${inteiro(q.cancelados)} cancelado(s) no período`} />
           <Quadro cor={C.cinza} rot="Em análise no INSS" valor={inteiro(q.em_analise)} pe={valor != null ? `${reais(Number(q.em_analise || 0) * valor)} se todos forem pagos` : 'contratos ainda sem resultado'} />
           {Number(q.recuperado) > 0 && <Quadro cor={C.verde} rot="Recuperado" valor={R(q.recuperado)} pe={`${inteiro(q.recuperado)} pagaram depois de vencer`} />}
-          {Number(q.aguardando_conferencia) > 0 && <Quadro cor="#1d4ed8" rot="Aguardando conferência" valor={inteiro(q.aguardando_conferencia)} pe="pagamentos que você informou" />}
+          {Number(q.aguardando_conferencia) > 0 && <Quadro cor="#1d4ed8" rot="Aguardando conferência" valor={inteiro(q.aguardando_conferencia)} pe={vend ? "pagamentos que ela informou" : "pagamentos que você informou"} />}
         </div>
       </div>
 
@@ -613,7 +631,7 @@ function VisaoVendedora({ vend, somenteLeitura, aoVoltar, irCobrar }) {
           </div>
           <GraficoFaturamento meses={meses} valorContrato={valor} />
         </div>
-        <div style={{ fontSize: 11.5, color: C.suave, margin: '2px 2px 8px' }}>Seus casos mês a mês — barra = você · traço = média por vendedora do time</div>
+        <div style={{ fontSize: 11.5, color: C.suave, margin: '2px 2px 8px' }}>{vend ? 'Casos dela mês a mês — barra = ela' : 'Seus casos mês a mês — barra = você'} · traço = média por vendedora do time</div>
         <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr 1fr' : 'repeat(4, 1fr)', gap: 10, marginBottom: 10 }}>
           <MiniEvolucao titulo="Deferidos" meses={meses} campo="deferidos" cor={C.verde} />
           <MiniEvolucao titulo="Indeferidos" meses={meses} campo="indeferidos" cor={C.vermelho} ruim />
@@ -625,7 +643,7 @@ function VisaoVendedora({ vend, somenteLeitura, aoVoltar, irCobrar }) {
             <GraficoSemanas semanas={d.semanas || []} valorContrato={valor} /></div>
           <div style={s.card}><div style={s.tit}>Funil do período</div><div style={{ ...s.sub, marginBottom: 10 }}>contratos assinados no período e até onde chegaram</div>
             <Funil minha={d.funil?.minha} time={d.funil?.time} /></div>
-          <div style={s.card}><div style={s.tit}>Suas taxas</div><div style={{ ...s.sub, marginBottom: 10 }}>desde {fmtData(d.desde)} · traço = time</div>
+          <div style={s.card}><div style={s.tit}>{vend ? 'Taxas dela' : 'Suas taxas'}</div><div style={{ ...s.sub, marginBottom: 10 }}>desde {fmtData(d.desde)} · traço = time</div>
             <Taxas minha={d.taxas?.minha} time={d.taxas?.time} /></div>
           <div style={s.card}><div style={s.tit}>Tempo até receber</div><div style={{ ...s.sub, marginBottom: 10 }}>média em dias</div>
             <Tempos minha={d.tempos?.minha} time={d.tempos?.time} /></div>
@@ -651,10 +669,8 @@ function VisaoVendedora({ vend, somenteLeitura, aoVoltar, irCobrar }) {
 }
 
 // ================================================================== COBRAR CLIENTES
-function AbaCobrar() {
-  const [per, setPer] = useState('mes')
-  const [datas, setDatas] = useState({})
-  const [ini, fim] = faixa(per, datas)
+function AbaCobrar({ filtro }) {
+  const [ini, fim] = faixa(filtro.per, filtro.datas)
   const { d, erro, carregar } = useMinha(ini, fim, null)
   const [pagou, setPagou] = useState(null)
   const [toastNode, toast] = useToast()
@@ -690,7 +706,6 @@ function AbaCobrar() {
         <Quadro cor={C.verde} rot="Recuperado no período" valor={R(q.recuperado)} pe="pagaram depois de vencer" />
         <Quadro cor="#1d4ed8" rot="Pagamentos marcados" valor={inteiro(agend.length)} pe="clientes com data para receber" />
       </div>
-      <FiltroPeriodo per={per} setPer={setPer} datas={datas} setDatas={setDatas} ini={ini} fim={fim} />
       <div style={{ ...s.card, marginBottom: 12 }}>
         <div style={s.tit}>Inadimplentes</div><div style={{ ...s.sub, marginBottom: 6 }}>da mais atrasada para a menos atrasada</div>
         {inad.length ? inad.map(c => linha(c, true)) : <div style={s.vazio}>Nenhuma cliente inadimplente. 👏</div>}
@@ -705,14 +720,16 @@ function AbaCobrar() {
 }
 
 // ================================================================== MEU TIME (supervisor / admin / Haru)
-function AbaTime() {
-  const [per, setPer] = useState('mes')
-  const [datas, setDatas] = useState({})
-  const [ini, fim] = faixa(per, datas)
-  const [time, setTime] = useState('')
+// Caminho para o detalhe: cabeçalho (Time ▸ Vendedora) OU clique na linha do time / da vendedora. A trilha no topo
+// ("Todos os times › Call center › Gislaine") mostra onde está e volta um nível com um clique.
+function linhaTaxas(v) {
+  return { def: taxa(v.deferidos_total, v.deferidos_total + v.indeferidos_total), ina: taxa(v.em_risco, v.pagos_total + v.em_risco) }
+}
+function AbaTime({ filtro, setFiltro, opcoes }) {
+  const [ini, fim] = faixa(filtro.per, filtro.datas)
+  const time = filtro.time || ''
   const [d, setD] = useState(null)
   const [erro, setErro] = useState('')
-  const [aberta, setAberta] = useState(null)
   const [recusa, setRecusa] = useState(null)
   const [toastNode, toast] = useToast()
   const isMobile = useIsMobile()
@@ -729,36 +746,48 @@ function AbaTime() {
     toast(aprovar ? 'Aprovado: baixa feita no Acompanhamento' : 'Recusado: voltou para a vendedora'); setRecusa(null); carregar(); return true
   }
 
-  if (aberta) return <VisaoVendedora vend={aberta} somenteLeitura aoVoltar={() => setAberta(null)} />
+  const admin = !!(d?.admin || opcoes?.admin)
+  const nomeTime = (opcoes?.times || []).find(t => t.chave === time)?.nome || time
+  const nomeVend = (opcoes?.vendedoras || []).find(v => v.vid === filtro.vend)?.nome
+  const elo = (rot, onClick, ativo) => <button onClick={onClick} disabled={ativo} style={{ ...s.chip, padding: '4px 10px', fontSize: 12, ...(ativo ? { background: C.texto, color: '#fff', borderColor: C.texto, cursor: 'default' } : {}) }}>{rot}</button>
+  const trilha = (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 10, fontSize: 12, color: C.fraco }}>
+      {elo(admin ? '👥 Todos os times' : '👥 Meu time', () => setFiltro({ ...filtro, time: '', vend: null }), !time && !filtro.vend)}
+      {admin && time && <>›{elo(nomeTime, () => setFiltro({ ...filtro, vend: null }), !filtro.vend)}</>}
+      {filtro.vend && <>›{elo(nomeVend || 'vendedora', () => {}, true)}</>}
+    </div>
+  )
+
+  if (filtro.vend) return <VisaoVendedora vend={filtro.vend} filtro={filtro} somenteLeitura trilha={trilha} />
   if (erro) return <div style={s.faixa('erro')}>Não consegui carregar: {erro}</div>
   if (!d) return <div style={s.vazio}>Carregando...</div>
 
   const vs = d.vendedoras || []
-  const soma = (k) => vs.reduce((a, v) => a + Number(v[k] || 0), 0)
-  const somaR = (k) => vs.reduce((a, v) => a + Number(v[k] || 0) * Number(v.valor || 0), 0)
+  const soma = (k, l = vs) => l.reduce((a, v) => a + Number(v[k] || 0), 0)
+  const somaR = (k, l = vs) => l.reduce((a, v) => a + Number(v[k] || 0) * Number(v.valor || 0), 0)
   const desdeMes = String(d.desde || '').slice(0, 7)
   const meses = (d.meses || []).filter(m => m.mes >= desdeMes).map(m => ({ ...m, minha: m.time, time: null }))
   const [ant, retr] = mesesFechados(meses)
   const variacao = ant && retr && Number(retr.minha.faturado) > 0 ? Math.round((100 * (Number(ant.minha.faturado) - Number(retr.minha.faturado))) / Number(retr.minha.faturado)) : null
   const conf = d.conferir || []
-  const selTime = d.admin && (
-    <select value={time} onChange={e => setTime(e.target.value)} style={{ ...s.data, padding: '6px 9px', marginLeft: 'auto' }}>
-      <option value="">Todos os times</option>
-      {(d.times || []).filter(t => t.chave).map(t => <option key={t.chave} value={t.chave}>{t.nome}</option>)}
-    </select>
-  )
+  // resumo por time (só admin, sem time escolhido)
+  const porTime = admin && !time ? Object.values(vs.reduce((o, v) => { const k = v.time_chave || 'sem'; (o[k] = o[k] || { chave: v.time_chave, nome: v.time_nome, l: [] }).l.push(v); return o }, {}))
+    .sort((a, b) => somaR('ganho', b.l) - somaR('ganho', a.l) || soma('contratos', b.l) - soma('contratos', a.l)) : []
+  const abrir = (vid) => setFiltro({ ...filtro, vend: vid })
+  const numero = (x, cor) => <td style={{ ...s.td, ...s.num, color: Number(x) ? (cor || C.texto) : '#cbd5e1', fontWeight: cor && Number(x) ? 700 : 400 }}>{inteiro(x)}</td>
+  const btnAbrir = (onClick, rot = 'Abrir →') => <button onClick={e => { e.stopPropagation(); onClick() }} style={{ ...s.btn('#1d4ed8', false), padding: '4px 10px', fontSize: 11.5 }}>{rot}</button>
 
   return (
     <div>
       {toastNode}
-      <div style={{ fontSize: 19, fontWeight: 650, color: C.texto }}>👥 {d.admin ? 'Times' : 'Meu time'}</div>
+      {trilha}
+      <div style={{ fontSize: 19, fontWeight: 650, color: C.texto }}>{admin ? (time ? `👥 ${nomeTime}` : '👥 Todos os times') : '👥 Meu time'}</div>
       <div style={{ fontSize: 12.5, color: C.suave, margin: '3px 0 12px' }}>
-        {d.admin ? 'Todas as vendedoras, por time.' : 'Só as vendedoras ligadas a você no Acompanhamento.'} Comissão = contrato pago × valor do time.
+        {admin ? (time ? 'Vendedoras deste time.' : 'Escolha um time ou uma vendedora no cabeçalho, ou clique na linha da tabela.') : 'Só as vendedoras ligadas a você no Acompanhamento. Para ver uma vendedora, escolha no cabeçalho ou clique na linha.'} Comissão = contrato pago × valor do time.
         {d.somente_ver && <b style={{ color: C.ambar }}> · Só consulta: você vê o time da Agatha, mas não confere pagamentos.</b>}
       </div>
-      <FiltroPeriodo per={per} setPer={setPer} datas={datas} setDatas={setDatas} ini={ini} fim={fim} extra={selTime} />
 
-      <div style={gradeQuadros}>
+      <div id="cm-resumo" style={gradeQuadros}>
         <Quadro destaque cor={C.verde} rot="Faturado no período" valor={reais(somaR('ganho'))} pe={`${inteiro(soma('ganho'))} contrato(s) pago(s)`} />
         <Quadro cor="#1d4ed8" rot="A caminho" valor={reais(somaR('a_caminho'))} pe={`${inteiro(soma('a_caminho'))} deferido(s)`} />
         <Quadro cor={C.ambar} rot="Em risco" valor={reais(somaR('em_risco'))} pe={`${inteiro(soma('em_risco'))} inadimplente(s)`} />
@@ -766,6 +795,36 @@ function AbaTime() {
         <Quadro cor={C.cinza} rot="Em análise" valor={inteiro(soma('em_analise'))} pe="contratos no INSS" />
         <Quadro cor="#1d4ed8" rot="Pagamentos para conferir" valor={inteiro(conf.length)} pe={d.somente_ver ? 'só consulta' : 'informados pelas vendedoras'} />
       </div>
+
+      {porTime.length > 0 && (
+        <div style={{ ...s.card, marginBottom: 12 }}>
+          <div style={s.tit}>Por time</div><div style={{ ...s.sub, marginBottom: 8 }}>clique no time para ver as vendedoras dele</div>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead><tr><th style={s.th}>Time</th>
+                {['Vendedoras', 'Contratos', 'Faturado', 'A caminho', 'Em risco', 'Indef.', 'Canc.', 'Em análise', 'Deferimento', 'Inadimpl.'].map(h => <th key={h} style={{ ...s.th, textAlign: 'right' }}>{h}</th>)}<th style={s.th}></th></tr></thead>
+              <tbody>
+                {porTime.map(t => {
+                  const tx = linhaTaxas({ deferidos_total: soma('deferidos_total', t.l), indeferidos_total: soma('indeferidos_total', t.l), em_risco: soma('em_risco', t.l), pagos_total: soma('pagos_total', t.l) })
+                  const semValor = t.l.every(v => v.valor == null)
+                  return (
+                    <tr key={t.nome} onClick={() => t.chave && setFiltro({ ...filtro, time: t.chave, vend: null })} style={{ cursor: t.chave ? 'pointer' : 'default' }}>
+                      <td style={{ ...s.td, fontWeight: 650, whiteSpace: 'nowrap' }}>{t.nome}</td>
+                      {numero(t.l.length)}{numero(soma('contratos', t.l))}
+                      <td style={{ ...s.td, ...s.num, fontWeight: 700 }}>{semValor ? `${inteiro(soma('ganho', t.l))} pg` : reais(somaR('ganho', t.l))}</td>
+                      <td style={{ ...s.td, ...s.num }}>{semValor ? inteiro(soma('a_caminho', t.l)) : reais(somaR('a_caminho', t.l))}</td>
+                      {numero(soma('em_risco', t.l), C.ambar)}{numero(soma('indeferidos', t.l))}{numero(soma('cancelados', t.l))}{numero(soma('em_analise', t.l))}
+                      <td style={{ ...s.td, ...s.num }}>{pct(tx.def)}</td>
+                      <td style={{ ...s.td, ...s.num, color: corInad(tx.ina), fontWeight: 700 }}>{pct(tx.ina)}</td>
+                      <td style={{ ...s.td, textAlign: 'right' }}>{t.chave && btnAbrir(() => setFiltro({ ...filtro, time: t.chave, vend: null }), 'Ver time →')}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {conf.length > 0 && (
         <div style={{ ...s.card, marginBottom: 12, border: '1px solid rgba(37,99,235,.35)' }}>
@@ -794,46 +853,30 @@ function AbaTime() {
         </div>
       )}
 
-      <div style={{ ...s.card, marginBottom: 10 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
-          <div><div style={s.tit}>Faturamento do {d.admin && !time ? 'total' : 'time'} mês a mês</div><div style={s.sub}>contratos pagos × valor de cada time</div></div>
-          {variacao != null && <div style={{ fontSize: 12.5, color: C.suave }}>{mesCurto(ant.mes)} vs {mesCurto(retr.mes)}: <b style={{ color: variacao >= 0 ? C.verde : C.vermelho }}>{variacao >= 0 ? '▲' : '▼'} {Math.abs(variacao)}%</b></div>}
-        </div>
-        <GraficoFaturamento meses={meses} valorContrato={0} comRecebido={false} />
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr 1fr' : 'repeat(4, 1fr)', gap: 10, marginBottom: 12 }}>
-        <MiniEvolucao titulo="Deferidos" meses={meses} campo="deferidos" cor={C.verde} comTime={false} />
-        <MiniEvolucao titulo="Indeferidos" meses={meses} campo="indeferidos" cor={C.vermelho} ruim comTime={false} />
-        <MiniEvolucao titulo="Cancelados" meses={meses} campo="cancelados" cor="#9f1239" ruim comTime={false} />
-        <MiniEvolucao titulo="Inadimplentes" meses={meses} campo="inadimplentes" cor={C.ambar} ruim comTime={false} />
-      </div>
-
-      <div style={s.card}>
-        <div style={s.tit}>Por vendedora</div><div style={{ ...s.sub, marginBottom: 8 }}>clique na linha para abrir o painel dela</div>
+      <div style={{ ...s.card, marginBottom: 12 }}>
+        <div style={s.tit}>Por vendedora</div><div style={{ ...s.sub, marginBottom: 8 }}>clique na linha ou em "Abrir" para ver o painel completo dela</div>
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead><tr>
-              <th style={s.th}>Vendedora</th>{d.admin && <th style={s.th}>Time</th>}
-              {['Contratos', 'Faturado', 'A caminho', 'Em risco', 'Indef.', 'Canc.', 'Em análise', 'Deferimento', 'Inadimpl.', 'Confirmar'].map(h => <th key={h} style={{ ...s.th, textAlign: 'right' }}>{h}</th>)}
+              <th style={s.th}>Vendedora</th>{admin && !time && <th style={s.th}>Time</th>}
+              {['Contratos', 'Faturado', 'A caminho', 'Em risco', 'Indef.', 'Canc.', 'Em análise', 'Deferimento', 'Inadimpl.', 'Confirmar'].map(h => <th key={h} style={{ ...s.th, textAlign: 'right' }}>{h}</th>)}<th style={s.th}></th>
             </tr></thead>
             <tbody>
               {vs.map(v => {
-                const def = taxa(v.deferidos_total, v.deferidos_total + v.indeferidos_total)
-                const ina = taxa(v.em_risco, v.pagos_total + v.em_risco)
-                const n = (x) => <td style={{ ...s.td, ...s.num, color: Number(x) ? C.texto : '#cbd5e1' }}>{inteiro(x)}</td>
+                const { def, ina } = linhaTaxas(v)
                 return (
-                  <tr key={v.vid} onClick={() => setAberta(v.vid)} style={{ cursor: 'pointer' }}>
+                  <tr key={v.vid} onClick={() => abrir(v.vid)} style={{ cursor: 'pointer' }}>
                     <td style={{ ...s.td, fontWeight: 650, whiteSpace: 'nowrap' }}>{v.nome}</td>
-                    {d.admin && <td style={{ ...s.td, color: C.suave, whiteSpace: 'nowrap' }}>{v.time_nome}</td>}
-                    {n(v.contratos)}
+                    {admin && !time && <td style={{ ...s.td, color: C.suave, whiteSpace: 'nowrap' }}>{v.time_nome}</td>}
+                    {numero(v.contratos)}
                     <td style={{ ...s.td, ...s.num, fontWeight: 700 }}>{v.valor == null ? `${inteiro(v.ganho)} pg` : reais(v.ganho * v.valor)}</td>
                     <td style={{ ...s.td, ...s.num }}>{v.valor == null ? inteiro(v.a_caminho) : reais(v.a_caminho * v.valor)}</td>
-                    <td style={{ ...s.td, ...s.num, color: v.em_risco ? C.ambar : '#cbd5e1', fontWeight: v.em_risco ? 700 : 400 }}>{inteiro(v.em_risco)}</td>
-                    {n(v.indeferidos)}{n(v.cancelados)}{n(v.em_analise)}
+                    {numero(v.em_risco, C.ambar)}{numero(v.indeferidos)}{numero(v.cancelados)}{numero(v.em_analise)}
                     <td style={{ ...s.td, ...s.num }}>{pct(def)}</td>
                     <td style={{ ...s.td, ...s.num, color: corInad(ina), fontWeight: 700 }}>{pct(ina)}</td>
                     <td style={{ ...s.td, ...s.num, color: v.confirmar_pendente || v.nao_recebido ? C.vermelho : '#cbd5e1' }} title={v.nao_recebido ? `${v.nao_recebido} marcado(s) como não recebido` : ''}>
-                      {v.confirmar_pendente + v.nao_recebido ? inteiro(v.confirmar_pendente + v.nao_recebido) : '0'}</td>
+                      {inteiro(Number(v.confirmar_pendente || 0) + Number(v.nao_recebido || 0))}</td>
+                    <td style={{ ...s.td, textAlign: 'right' }}>{btnAbrir(() => abrir(v.vid))}</td>
                   </tr>
                 )
               })}
@@ -845,6 +888,20 @@ function AbaTime() {
             <b>Comissão marcada como não recebida:</b>{(d.nao_recebidos || []).map(x => <span key={x.posdef_id}> · {primeiroNome(x.vendedora)} ({x.cliente}): {x.motivo}</span>)}
           </div>
         )}
+      </div>
+
+      <div id="cm-evolucao" style={{ ...s.card, marginBottom: 10, scrollMarginTop: 120 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
+          <div><div style={s.tit}>Faturamento {admin && !time ? 'da empresa' : 'do time'} mês a mês</div><div style={s.sub}>contratos pagos × valor de cada time</div></div>
+          {variacao != null && <div style={{ fontSize: 12.5, color: C.suave }}>{mesCurto(ant.mes)} vs {mesCurto(retr.mes)}: <b style={{ color: variacao >= 0 ? C.verde : C.vermelho }}>{variacao >= 0 ? '▲' : '▼'} {Math.abs(variacao)}%</b></div>}
+        </div>
+        <GraficoFaturamento meses={meses} valorContrato={0} comRecebido={false} />
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr 1fr' : 'repeat(4, 1fr)', gap: 10, marginBottom: 12 }}>
+        <MiniEvolucao titulo="Deferidos" meses={meses} campo="deferidos" cor={C.verde} comTime={false} />
+        <MiniEvolucao titulo="Indeferidos" meses={meses} campo="indeferidos" cor={C.vermelho} ruim comTime={false} />
+        <MiniEvolucao titulo="Cancelados" meses={meses} campo="cancelados" cor="#9f1239" ruim comTime={false} />
+        <MiniEvolucao titulo="Inadimplentes" meses={meses} campo="inadimplentes" cor={C.ambar} ruim comTime={false} />
       </div>
     </div>
   )
@@ -897,8 +954,9 @@ export function useResumoComissao(ehAdmin, ini, fim) {
 }
 
 // ================================================================== ABAS
-export default function ComissoesPainel({ aba, setAba }) {
-  if (aba === 'cobrar') return <AbaCobrar />
-  if (aba === 'time') return <AbaTime />
-  return <VisaoVendedora irCobrar={() => setAba && setAba('cobrar')} />
+export default function ComissoesPainel({ aba, setAba, filtro, setFiltro, opcoes }) {
+  const f = filtro || FILTRO_INICIAL
+  if (aba === 'cobrar') return <AbaCobrar filtro={f} />
+  if (aba === 'time') return <AbaTime filtro={f} setFiltro={setFiltro} opcoes={opcoes} />
+  return <VisaoVendedora filtro={f} irCobrar={() => setAba && setAba('cobrar')} />
 }

@@ -4,7 +4,7 @@ import { useAuth } from '../lib/AuthContext'
 import ModalNovaVenda from '../components/ModalNovaVenda'
 import FichaCliente from '../components/FichaCliente'
 // 01/12/2026 (Bruno): abas de comissao (Minhas comissoes, Cobrar clientes, Meu time) + comissao do sistema na aba de vendas
-import ComissoesPainel, { MenuComissoes, SECOES, useSondaComissao, useMapaComissao, CelulaComissao, useResumoComissao } from './ComissoesPainel'
+import ComissoesPainel, { MenuComissoes, SECOES, FILTRO_INICIAL, useSondaComissao, useMapaComissao, CelulaComissao, useResumoComissao } from './ComissoesPainel'
 
 // 31/08 v3 — retrabalho pedido pelo Bruno: "os números parecem estar mt confusos".
 //
@@ -1144,6 +1144,8 @@ export default function PainelVendas() {
   const ehAdmin = profile?.role === 'admin'
   const sonda = useSondaComissao()
   const [aba, setAba] = useState(null)
+  // 02/12/2026 (Bruno): o período (e, na aba do time, time/vendedora) fica no cabeçalho fixo e vale para todas as abas de comissão
+  const [filtro, setFiltro] = useState(FILTRO_INICIAL)
   useEffect(() => {
     if (aba != null || !sonda.pronto) return
     setAba(ehAdmin ? 'vendas' : sonda.temContratos ? 'comissoes' : sonda.temTime ? 'time' : 'vendas')
@@ -1151,15 +1153,18 @@ export default function PainelVendas() {
   if (!sonda.pronto) return <div style={{ padding: 24, fontSize: 13, color: COR_FRACA }}>Carregando...</div>
   const atual = aba || 'vendas'
   const abas = [['vendas', '💵 Vendas']]
-  if (sonda.temContratos) {
+  // admin nao e vendedora: as abas pessoais ficam para quem vende (o admin ve tudo em "Times")
+  if (sonda.temContratos && !ehAdmin) {
     abas.push(['comissoes', '💰 Minhas comissões', sonda.confirmar, '#b91c1c'])
     abas.push(['cobrar', '📞 Cobrar clientes', sonda.emRisco, '#b45309'])
   }
   if (sonda.temTime) abas.push(['time', ehAdmin ? '👥 Times' : '👥 Meu time', sonda.conferir, '#2563eb'])
   return (
     <div>
-      {abas.length > 1 && <MenuComissoes aba={atual} setAba={setAba} abas={abas} secoes={atual === 'comissoes' ? SECOES : null} />}
-      {atual === 'vendas' ? <AbaVendas /> : <ComissoesPainel aba={atual} setAba={setAba} />}
+      {abas.length > 1 && <MenuComissoes aba={atual} setAba={setAba} abas={abas}
+        secoes={atual === 'comissoes' || (atual === 'time' && filtro.vend) ? SECOES : null}
+        filtro={filtro} setFiltro={setFiltro} opcoes={sonda} />}
+      {atual === 'vendas' ? <AbaVendas /> : <ComissoesPainel aba={atual} setAba={setAba} filtro={filtro} setFiltro={setFiltro} opcoes={sonda} />}
     </div>
   )
 }
