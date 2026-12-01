@@ -83,8 +83,12 @@ function maskCPF(v) {
   if (v.length > 3) return v.replace(/(\d{3})(\d{1,3}).*/, '$1.$2')
   return v
 }
+// 01/12/2026 (Bruno): RG de alguns estados tem mais de 9 digitos (ex.: 2008093448-4).
+// Ate 9 caracteres continua no formato 00.000.000-0; acima disso aceita ate 14 e mostra
+// os numeros com o ultimo digito separado por hifen.
 function maskRG(v) {
-  v = (v || '').replace(/[^\dXx]/g, '').slice(0, 9).toUpperCase()
+  v = (v || '').replace(/[^\dXx]/g, '').slice(0, 14).toUpperCase()
+  if (v.length > 9) return v.slice(0, -1) + '-' + v.slice(-1)
   if (v.length > 8) return v.replace(/(\d{2})(\d{3})(\d{3})(.{1}).*/, '$1.$2.$3-$4')
   if (v.length > 5) return v.replace(/(\d{2})(\d{3})(\d{1,3}).*/, '$1.$2.$3')
   if (v.length > 2) return v.replace(/(\d{2})(\d{1,3}).*/, '$1.$2')
