@@ -134,8 +134,8 @@ const ABRE_NA_PROPRIA_MESA = [
 
 // ===== ABAS (mesma lógica da mesa antiga) =====
 const ABAS = [
-  ['hoje', '🔥 Caiu hoje'],
-  ['represado', '📦 Atrasados'],
+  ['hoje', '🔥 Novos (até 12h)'],          // 01/12/2026 (Bruno): atrasado = 12h sem "pego"
+  ['represado', '📦 Atrasados (+12h)'],
   ['contato', '📞 Em contato'],
   ['retomar', '🔁 Não respondeu'],
   ['nao_quis', '🙅 Não quis fechar'],   // 26/11/2026: tabulação
@@ -356,6 +356,8 @@ const MOTIVOS_NAO_QUIS = [
 const ROT_TAB = { negociacao: '🤝 Em negociação', nao_quis: '🙅 Não quis fechar', homem: '👤 É homem (reposição pedida)' }
 const rotMotivoNaoQuis = (c) => (MOTIVOS_NAO_QUIS.find(m => m[0] === c) || [null, 'Não quis fechar'])[1]
 const TAB_HORAS_AVISO = 3   // aviso com som quando um lead passa disso sem tabulação
+const HORAS_ATRASADO = 12   // 01/12/2026 (Bruno): lead sem "pego" vira Atrasado depois disso
+const HORAS_TRAVA = 24      // 01/12/2026 (Bruno): lead sem tabulação so trava a vendedora depois disso
 function bip() {
   try {
     const C = window.AudioContext || window.webkitAudioContext
@@ -780,7 +782,8 @@ export default function RevisaoIARetroativo({ setPage }) {
     if (l.vend_status === 'tel_errado') return 'tel'
     if (l.vend_status === 'sem_resposta') return 'retomar'
     if (l.vend_status === 'contato') return 'contato'
-    return diaBR(l.entregue_vendedora_em) === hojeBR() ? 'hoje' : 'represado'
+    // 01/12/2026 (Bruno): sem "pego" ha 12h+ = atrasado (metade do prazo de 24h da tabulacao)
+    return (horasDe(l.entregue_vendedora_em) ?? 0) < HORAS_ATRASADO ? 'hoje' : 'represado'
   }
 
   // O recorte por vendedor é aqui, na tela — ver a nota no carregar(). '' ou
@@ -1157,21 +1160,27 @@ export default function RevisaoIARetroativo({ setPage }) {
 
       {/* 26/11/2026 (Bruno): TABULAÇÃO OBRIGATÓRIA — aviso de quantos faltam (só com a trava ligada) */}
       {tabResumo && (() => {
+        // 01/12/2026 (Bruno): o lead so trava 24h depois de chegar. Mostra os que JA travam (24h+)
+        // e os que vao completar 24h antes da distribuicao das 8h (pend_ate_8h).
         const atras = (tabResumo.pend_atrasados || 0) + (tabResumo.negociacao_vencida || 0)
+        const ate8 = tabResumo.pend_ate_8h || 0
         const hoje = tabResumo.pend_hoje || 0
         if (!atras && !hoje) return null
         const quem = vejoMaisDeUm ? `${primeiroNome(nomeDaMesa) || 'Esta vendedora'} tem` : 'Você tem'
         const vermelho = atras > 0
         const cor = vermelho ? cores.perigo : cores.alerta
+        const nl = (n) => `${n} ${n === 1 ? 'lead' : 'leads'}`
         return (
           <div style={{ ...s.alerta, background: `${cor}0f`, border: `1px solid ${cor}44`, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
             <span style={{ flex: '1 1 320px' }}>
-              ⏰ {quem} <b style={{ color: cor }}>{vermelho ? atras : hoje} {(vermelho ? atras : hoje) === 1 ? 'lead' : 'leads'} sem tabulação</b>
               {vermelho
-                ? <>{' '}de dias anteriores{tabResumo.negociacao_vencida ? ` (${tabResumo.negociacao_vencida} em negociação há mais de 3 dias)` : ''}. {tabResumo.travada
-                    ? <b>Os leads de hoje estão guardados e começam a chegar assim que todos forem tabulados.</b>
-                    : 'Tabule para continuar recebendo leads.'}{hoje ? ` Mais ${hoje} de hoje.` : ''}</>
-                : <>. Tabule até as 8h de amanhã para continuar recebendo leads.</>}
+                ? <>⏰ {quem} <b style={{ color: cor }}>{nl(atras)} sem tabulação há mais de {HORAS_TRAVA}h</b>
+                    {tabResumo.negociacao_vencida ? ` (${tabResumo.negociacao_vencida} em negociação há mais de 3 dias)` : ''}.{' '}
+                    {tabResumo.travada
+                      ? <b>Enquanto não tabular, não chegam leads novos — os seus ficam guardados e chegam assim que terminar.</b>
+                      : 'Tabule para continuar recebendo leads.'}</>
+                : <>⏰ {quem} <b style={{ color: cor }}>{nl(hoje)} sem tabulação</b>, ainda dentro do prazo de {HORAS_TRAVA}h desde que chegaram.</>}
+              {ate8 > 0 && <>{' '}<b style={{ color: cores.perigo }}>{nl(ate8)} {ate8 === 1 ? 'completa' : 'completam'} {HORAS_TRAVA}h antes da distribuição das 8h</b> — tabule antes para receber os leads das 8h.</>}
             </span>
             <button style={s.btnAcao(cor)} onClick={() => setSoPendentes(v => !v)}>
               {soPendentes ? 'Mostrar a mesa toda' : 'Mostrar só os pendentes'}
@@ -1255,7 +1264,11 @@ export default function RevisaoIARetroativo({ setPage }) {
                   if (!t) return null
                   if (t.situacao === 'pendente' && tabResumo?.inicio && t.dia >= tabResumo.inicio
                       && ['hoje', 'represado', 'contato', 'retomar'].includes(l._aba)) {
-                    return <span style={ui.pill(cores.perigo)}>⏰ sem tabulação</span>
+                    // 01/12/2026 (Bruno): conta 24h a partir de quando o lead chegou
+                    const h = horasDe(l.entregue_vendedora_em) ?? 0
+                    return h >= HORAS_TRAVA
+                      ? <span style={ui.pill(cores.perigo)}>⛔ sem tabulação há +{HORAS_TRAVA}h</span>
+                      : <span style={ui.pill(cores.alerta)}>⏰ tabular em até {HORAS_TRAVA - h}h</span>
                   }
                   if (t.atual === 'negociacao') return <span style={ui.pill(cores.azul)}>🤝 em negociação{t.tab_em ? ` desde ${new Date(t.tab_em).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' })}` : ''}</span>
                   if (t.atual === 'nao_quis') return <span style={ui.pill('#b45309')}>🙅 {rotMotivoNaoQuis(t.motivo)}</span>
