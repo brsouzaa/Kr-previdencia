@@ -616,6 +616,13 @@ export default function Layout({ children, page, setPage }) {
   if (IDS_RT_BUSCA.includes(profile?.id)) {
     nav = [{ key: 'revisao_ia_retroativo', label: '🤱 Revisão IA Retroativo' }]
   }
+  // 01/12/2026 (Bruno) — PAINEL DE VENDAS (comissoes): vendedora e supervisor do Acompanhamento (posdef_papel
+  // vendedora/responsavel). Fica DEPOIS do menu exclusivo do RT de busca para Egle e Joana ganharem o item sem
+  // perder a Revisao IA. So acrescenta. Mesma regra do App.js (paginaPermitida). Karol fica fora (Bruno, 01/12).
+  if (['vendedora', 'responsavel'].includes(profile?.posdef_papel) && profile?.id !== '1c9e99ee-02c4-4500-9dd5-9706f95d0ee9'
+      && !nav.some(n => n.key === 'painel_vendas')) {
+    nav = [...nav, { key: 'painel_vendas', label: '💵 Painel de vendas' }]
+  }
 
   // Conta novos lotes liberados (badge no menu) — só pra vendedor de advogado e admin
   useEffect(() => {
