@@ -369,6 +369,12 @@ function paginaPermitida(profile, page) {
   // 09/11 (Bruno) — PAINEL DO VENDEDOR (relacionamento): mesma turma do Acompanhamento (posdef_papel) + admin.
   // O banco (vend_painel) so devolve as clientes da propria vendedora. Mesma regra do Layout.js.
   if (page === 'vend_acomp') return role === 'admin' || !!profile.posdef_papel
+  // 01/12/2026 (Bruno) — PAINEL DE VENDAS com as abas de comissao: vendedora e supervisor do Acompanhamento
+  // (posdef_papel vendedora/responsavel) tambem abrem, inclusive Egle e Joana. Fica no TOPO para vencer o
+  // corte do RT de busca. So ACRESCENTA acesso, nao tira de ninguem. Mesma regra do Layout.js.
+  // A Karol fica FORA de proposito (Bruno, 01/12): nao precisa do Painel de vendas.
+  if (page === 'painel_vendas' && ['vendedora', 'responsavel'].includes(profile.posdef_papel)
+      && profile.id !== '1c9e99ee-02c4-4500-9dd5-9706f95d0ee9') return true
   // 04/11 (Bruno) — ABA PREVSEMPRE: Maithe (advogada) + admin. Mesma lista do Layout.js; o banco confere de novo (app_config posdef_prevsempre_ids).
   if (page === 'prevsempre_maithe') return role === 'admin' || IDS_PREVSEMPRE.includes(profile.id)
   // 30/10 (Bruno) — Maryana Kodos deixa de ver: Revisao IA Gestante, Bolsa Familia e CLT, Gerar contratos (manual),
