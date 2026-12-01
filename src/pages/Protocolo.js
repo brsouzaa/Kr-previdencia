@@ -169,6 +169,7 @@ export default function Protocolo() {
   // e clicar nas setas ‹ › das pontas. Sem re-render no arrasto (mexe direto no scroll); seta so muda quando precisa.
   const abasEl = useRef(null)
   const abasDrag = useRef(null)
+  const colEls = useRef({})   // 01/12/2026: atalhos do Quadro (ir direto pra coluna)
   const [abasLado, setAbasLado] = useState('')   // '' | 'e' | 'd' | 'ed' = tem aba escondida a esquerda/direita
   const abasRef = useCallback((el) => {
     if (abasEl.current && abasEl.current._sair) abasEl.current._sair()
@@ -515,7 +516,34 @@ export default function Protocolo() {
   )
 
   // ------------------------------------------------------------ quadro
+  // 01/12/2026 (Bruno): Deferidos, Indeferidos e Cancelados INSS ficam no fim do quadro (a direita) e,
+  // em tela de notebook, a barra de rolagem lateral fica fora da tela. Atalhos no topo levam direto a cada coluna.
+  const irColuna = (k) => { const el = colEls.current[k]; if (el) el.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' }) }
+  const nCancKR = (lista || []).filter(c => c.etapa === 'cancelado').length
+  const atalhoQuadro = (cor) => ({ background: hexA(cor, 0.1), color: cor, border: `1px solid ${hexA(cor, 0.35)}`, borderRadius: 999,
+    padding: '4px 11px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', gap: 6, alignItems: 'center' })
   const quadro = (
+    <>
+    {!isMobile && (
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', margin: '0 0 10px' }}>
+        <span style={{ fontSize: 12, color: cores.suave, marginRight: 2 }}>Ir para:</span>
+        {COLUNAS.map(col => {
+          const et = etapaInfo(col.key)
+          const n = filtrada.filter(c => col.etapas.includes(c.etapa)).length
+          return (
+            <button key={col.key} onClick={() => irColuna(col.key)} style={atalhoQuadro(et.cor)}>
+              {col.key === 'deferido' ? 'Deferidos' : col.key === 'indeferido' ? 'Indeferidos' : et.label} <span style={{ opacity: 0.8 }}>{n}</span>
+            </button>
+          )
+        })}
+        {nCancKR > 0 && (
+          <button onClick={() => { setVerCancelados(true); setTimeout(() => colEls.current.__cancelados?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60) }}
+            style={atalhoQuadro(cores.suave)}>
+            Cancelados pela KR <span style={{ opacity: 0.8 }}>{nCancKR}</span>
+          </button>
+        )}
+      </div>
+    )}
     <div style={{ overflowX: 'auto', paddingBottom: 8, margin: '0 -4px' }}>
       <div style={{ display: 'grid', gridAutoFlow: 'column', gridAutoColumns: isMobile ? '82vw' : 'minmax(250px, 1fr)', gap: 12, padding: '0 4px', minWidth: isMobile ? 'auto' : COLUNAS.length * 250 }}>
         {COLUNAS.map(col => {
@@ -526,7 +554,7 @@ export default function Protocolo() {
               : new Date(b.ultima_movimentacao_em) - new Date(a.ultima_movimentacao_em))
           const alvo = arrastando && colHover === col.key
           return (
-            <div key={col.key}
+            <div key={col.key} ref={el => { colEls.current[col.key] = el }}
               onDragOver={e => { if (arrastando) { e.preventDefault(); setColHover(col.key) } }}
               onDragLeave={() => setColHover(h => (h === col.key ? null : h))}
               onDrop={e => { e.preventDefault(); soltar(col.key) }}
@@ -559,11 +587,12 @@ export default function Protocolo() {
         </label>
       )}
       {verCancelados && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 10, marginTop: 10 }}>
+        <div ref={el => { colEls.current.__cancelados = el }} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 10, marginTop: 10 }}>
           {filtrada.filter(c => c.etapa === 'cancelado').map(c => cartao(c, true))}
         </div>
       )}
     </div>
+    </>
   )
 
   // ------------------------------------------------------------ listas
