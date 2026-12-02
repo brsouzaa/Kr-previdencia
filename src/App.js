@@ -312,7 +312,8 @@ function paginaInicial(role) {
   if (role === 'financeiro') return 'despesas'
   if (role === 'rh') return 'financeiro'
   if (role === 'supervisor_producao') return 'fila_digitacao'
-  if (role === 'supervisor_visualizacao') return 'supervisor_producao'
+  // 02/12/2026 (Bruno): Gustavo (investidor, unico supervisor_visualizacao) ve SO NUMEROS: abre no Dashboard Retroativo
+  if (role === 'supervisor_visualizacao') return 'dash_retro'
   if (role === 'analista') return 'entregas'
   if (role === 'analista_ia') return 'revisao_ia'
   if (role === 'coordenador_b2c') return 'painel_coordenador'
@@ -448,7 +449,9 @@ function paginaPermitida(profile, page) {
   if (role === 'financeiro') return ['financeiro','despesas','recebimentos','dash_retro'].includes(page)
   if (role === 'rh') return ['financeiro'].includes(page)
   if (role === 'supervisor_producao') return ['fila_digitacao','ranking','supervisor_producao','contratos','devolucoes','novo_cliente'].includes(page)
-  if (role === 'supervisor_visualizacao') return ['supervisor_producao'].includes(page)
+  // 02/12/2026 (Bruno): so o Dashboard Retroativo (totais, sem nome/CPF). A Supervisao Producao mostrava CPF, RG e endereco.
+  // O banco confere de novo: dash_retroativo libera so ele; fin_equilibrio (parte financeira) continua so admin/financeiro.
+  if (role === 'supervisor_visualizacao') return ['dash_retro'].includes(page)
   // 14/11/2026 (Bruno): analista perde Dashboard, Painel Financeiro e Metas & Saude (financeiro so admin e Fabio)
   if (role === 'analista') return ['advogados','entregas','fila','ranking','supervisor_producao','devolucoes','resgate','resgate_vendedor'].includes(page)
   if (role === 'analista_ia') return ['revisao_ia','performance_ia'].includes(page)
