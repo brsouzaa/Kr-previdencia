@@ -20,6 +20,7 @@ const COLUNAS = [
   { k: 'exigencia', rot: 'Exigência', icone: '📎', cor: '#c2410c' },
   { k: 'aprovado', rot: 'Aprovado', icone: '✅', cor: '#15803d' },
   { k: 'pagamento', rot: 'Pagamento marcado', icone: '💰', cor: '#6d28d9' },
+  { k: 'inadimplencia', rot: 'Inadimplência', icone: '⚠️', cor: '#b91c1c' },
   { k: 'recebeu', rot: 'Recebeu', icone: '🤝', cor: '#15803d' },
 ]
 const colInfo = (k) => COLUNAS.find(c => c.k === k) || COLUNAS[0]
@@ -59,6 +60,13 @@ const primeiroNome = (n) => { const p = String(n || '').trim().split(/\s+/)[0] |
 const telWa = (t) => { let d = soDig(t); if (d.startsWith('55') && d.length > 11) d = d.slice(2); return d.length >= 10 ? '55' + d : null }
 const hojeSP = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
 const diaSP = (v) => (v ? new Date(v).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }) : '')
+// 02/12/2026 (Bruno): no funil, a inadimplente sai de "Pagamento marcado" e vai para "Inadimplência".
+// Mesma regra do Acompanhamento: etapa aguardando_pagamento/prevsempre/pago e data do pagamento + 4 dias < hoje.
+// So muda onde o cartao aparece no funil; o dado (c.coluna) e as tarefas de contato continuam iguais.
+const ETAPAS_INAD = ['aguardando_pagamento', 'prevsempre', 'pago']
+const diasAtraso = (c) => (c.data_pagamento ? Math.round((new Date(hojeSP() + 'T12:00:00') - new Date(String(c.data_pagamento).slice(0, 10) + 'T12:00:00')) / 86400000) : 0)
+const inadimplente = (c) => c.coluna === 'pagamento' && ETAPAS_INAD.includes(c.etapa) && diasAtraso(c) > 4
+const colunaFunil = (c) => (inadimplente(c) ? 'inadimplencia' : c.coluna)
 const reais = (v) => (v == null || v === '' ? null : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }))
 const txtHoras = (h) => (h == null ? '' : h < 24 ? `${Math.max(0, Math.floor(h))}h úteis` : `${Math.floor(h / 24)}d ${Math.floor(h % 24)}h úteis`)
 const variacao = (seed, n) => { let s = 0; String(seed || '').split('').forEach(ch => { s = (s * 31 + ch.charCodeAt(0)) % 9973 }); return s % n }
@@ -323,8 +331,9 @@ export default function VendAcompanhamento() {
   const cartaoFunil = (c) => (
     <div key={c.caso_id} onClick={() => setFichaDe(c)} className="kr-cartao" style={{ background: '#fff', borderRadius: 12, border: `1px solid ${cores.cardBorda}`, padding: '9px 11px', cursor: 'pointer', boxShadow: '0 1px 2px rgba(15,23,42,.05)' }}>
       <div style={{ fontWeight: 800, fontSize: 13, color: cores.texto }}>{c.nome}</div>
-      <div style={{ fontSize: 12, color: cores.suave }}>
-        {c.coluna === 'pagamento' ? `cai ${fmtData(c.data_pagamento)}${c.banco ? ' · ' + c.banco.replace(/^Banco\s+/i, '') : ''}`
+      <div style={{ fontSize: 12, color: inadimplente(c) ? cores.perigo : cores.suave, fontWeight: inadimplente(c) ? 700 : 400 }}>
+        {inadimplente(c) ? `${diasAtraso(c)} dias de atraso · era ${fmtData(c.data_pagamento)}${c.banco ? ' · ' + c.banco.replace(/^Banco\s+/i, '') : ''}`
+          : c.coluna === 'pagamento' ? `cai ${fmtData(c.data_pagamento)}${c.banco ? ' · ' + c.banco.replace(/^Banco\s+/i, '') : ''}`
           : c.coluna === 'recebeu' ? `recebeu${c.pago_em ? ' ' + fmtData(c.pago_em) : ''}${c.honorario_forma ? ' · honorário pago' : ''}`
           : c.coluna === 'aprovado' ? (c.banco ? c.banco.replace(/^Banco\s+/i, '') + (c.prevsempre ? ' · PrevSempre' : '') : 'aprovado')
           : FASE[c.coluna]}
@@ -338,7 +347,7 @@ export default function VendAcompanhamento() {
     <div style={{ overflowX: 'auto', paddingBottom: 8 }}>
       <div style={{ display: 'grid', gridAutoFlow: 'column', gridAutoColumns: isMobile ? '78vw' : 'minmax(200px, 1fr)', gap: 10, minWidth: isMobile ? 'auto' : COLUNAS.length * 200 }}>
         {COLUNAS.map(col => {
-          const itens = lista.filter(c => c.coluna === col.k)
+          const itens = lista.filter(c => colunaFunil(c) === col.k)
           return (
             <div key={col.k} style={{ background: hexA(col.cor, 0.04), borderRadius: 16, padding: 9, border: `1.5px dashed ${hexA(col.cor, 0.35)}`, minHeight: 320, display: 'flex', flexDirection: 'column', gap: 7 }}>
               <div style={{ fontWeight: 800, fontSize: 13, color: col.cor, padding: '2px 4px 4px' }}>{col.icone} {col.rot} <span style={{ color: cores.suave, fontWeight: 700 }}>· {itens.length}</span></div>
