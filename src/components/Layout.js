@@ -179,8 +179,9 @@ const NAV_SUPERVISOR_PRODUCAO = [
   { key: 'supervisor_producao', label: '📊 Supervisão' },
   { key: 'contratos', label: '📄 Gerar contratos (manual)' },
 ]
+// 02/12/2026 (Bruno): Gustavo (investidor) ve so numeros — saiu a Supervisao Producao (tinha CPF, RG e endereco)
 const NAV_SUPERVISOR_VIEW = [
-  { key: 'supervisor_producao', label: '👁️ Supervisão Produção' },
+  { key: 'dash_retro', label: '📊 Dashboard Retroativo' },
 ]
 // 14/11/2026 (Bruno): analista perde Dashboard, Painel Financeiro e Metas & Saude (financeiro so admin e Fabio)
 const NAV_ANALISTA = [
