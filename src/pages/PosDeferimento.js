@@ -470,7 +470,9 @@ const ACOES_PD = {
     nota: 'A cliente abriu a conta corrente no banco que vai pagar e VINCULOU o benefício a ela (Itaú: pelo WhatsApp do banco; outros bancos: pelo chat do aplicativo ou WhatsApp do banco). Anexe o print da conta aberta.',
     campos: [
       { k: 'vinculo', l: 'O benefício já foi vinculado à conta corrente?', obrig: true, tipo: 'simnao' },
-      { k: 'texto', l: 'Observação (opcional)', tipo: 'textarea' },
+      // 02/12/2026 (Bruno): a cliente ja tinha conta no banco que vai pagar -> a observacao vira obrigatoria
+      { k: 'ja_tinha', l: 'A cliente já tinha conta aberta nesse banco?', tipo: 'simnao' },
+      { k: 'texto', l: 'Observação', tipo: 'textarea', obrigSe: (v) => v.ja_tinha === 'true' },
     ],
   },
   conta_recusada: {
