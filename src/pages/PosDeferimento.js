@@ -766,8 +766,12 @@ function ModalPD({ caso, acao, inicial, onClose, onFeito }) {
   if (!cfg) return null
   const visiveis = (cfg.campos || []).filter(c => !c.so || c.so(v))
   const faltando = visiveis.filter(c => (c.obrig || (c.obrigSe && c.obrigSe(v))) && !String(v[c.k] ?? '').trim()).map(c => c.l)
-  if (cfg.anexoObrig && !arquivo) faltando.unshift(cfg.anexo)
-  if (cfg.conversa && !conversa) faltando.unshift('conversa do WhatsApp exportada')
+  // 02/12/2026 (Bruno): PrevSempre com honorario automatico — o banco desconta o honorario, entao a baixa
+  // nao pede comprovante nem conversa: so o OK de que foi recebido.
+  const soOk = acao === 'cliente_pagou' && ehAutomatico(caso)
+  if (cfg.anexoObrig && !arquivo && !soOk) faltando.unshift(cfg.anexo)
+  if (cfg.conversa && !conversa && !soOk) faltando.unshift('conversa do WhatsApp exportada')
+  if (soOk && !v._ok_recebido) faltando.unshift('OK de que o honorário foi recebido')
   const guiasReq = guiasDaAcao(acao, caso)
   const faltaMsg = faltaChecklist(acao, caso, marcadas)
   if (faltaMsg.length) faltando.unshift(`checklist de mensagens (${faltaMsg.length})`)
@@ -788,6 +792,7 @@ function ModalPD({ caso, acao, inicial, onClose, onFeito }) {
       Object.entries(v).forEach(([k, val]) => { if (!k.startsWith('_') && val !== '' && val != null) p[k] = String(val) })
       if ((acao === 'carta' || acao === 'avisar_cliente') && p.banco === 'Outro') { p.banco = p.banco_outro; delete p.banco_outro }
       delete p.banco_outro
+      if (soOk) p.ok_recebido = 'true'
       // 07/11 (Bruno): ORIENTACAO PREVSEMPRE — a I.A confere o print ANTES de gravar (sem rigidez)
       if (acao === 'orientar_prev') {
         const tarefa = `TAREFA (não é parecer): confira o PRINT anexado. Responda na PRIMEIRA linha apenas SIM ou NÃO e, na segunda linha, o motivo em uma frase curta.
@@ -888,7 +893,14 @@ NÃO somente se: não for print de WhatsApp, não aparecer nada sobre PrevSempre
               <div><b style={{ color: '#b45309' }}>O seu papel:</b> mandar a mensagem abaixo, garantir que ela entendeu (ela tem que responder <b>COMBINADO</b>) e anexar o <b>print dessa conversa</b> no WhatsApp.</div>
             </div>
           )}
-          {cfg.nota && <div style={{ fontSize: 12.5, color: cores.suave, background: cores.chipBg, borderRadius: 10, padding: '8px 12px' }}>{cfg.nota}</div>}
+          {cfg.nota && <div style={{ fontSize: 12.5, color: cores.suave, background: cores.chipBg, borderRadius: 10, padding: '8px 12px' }}>{soOk ? 'PrevSempre com honorário automático: o honorário é descontado direto pelo banco. Não precisa de comprovante nem da conversa — só confirme que recebeu.' : cfg.nota}</div>}
+          {soOk && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', borderRadius: 12, padding: '12px 14px', fontSize: 14, fontWeight: 800,
+              color: v._ok_recebido ? cores.ok : cores.texto, background: v._ok_recebido ? hexA(cores.ok, 0.07) : '#fafbfd', border: `1.5px solid ${v._ok_recebido ? hexA(cores.ok, 0.5) : hexA('#0f172a', 0.18)}` }}>
+              <input type="checkbox" checked={!!v._ok_recebido} onChange={e => setV({ ...v, _ok_recebido: e.target.checked })} style={{ width: 18, height: 18 }} />
+              OK, o honorário foi recebido (desconto automático PrevSempre)<span style={{ color: cores.perigo }}> *</span>
+            </label>
+          )}
           {guiasReq.length > 0 && (
             <div style={{ border: `1.5px solid ${faltaMsg.length ? hexA('#d97706', 0.5) : hexA(cores.ok, 0.45)}`, background: faltaMsg.length ? hexA('#f59e0b', 0.05) : hexA(cores.ok, 0.05), borderRadius: 14, padding: 12, display: 'grid', gap: 10 }}>
               <div style={{ fontSize: 13.5, fontWeight: 800, color: faltaMsg.length ? '#b45309' : cores.ok }}>
@@ -897,7 +909,7 @@ NÃO somente se: não for print de WhatsApp, não aparecer nada sobre PrevSempre
               {faltaMsg.length > 0 && <GuiaMensagens caso={caso} guias={guiasReq} podeAgir={caso.pode_agir !== false} onMarcou={(ch) => setMarcadas(m => ({ ...m, [ch]: 1 }))} />}
             </div>
           )}
-          {cfg.anexo && (
+          {cfg.anexo && !soOk && (
             <div>
               <div style={{ fontSize: 12.5, fontWeight: 700, color: cores.suave, margin: '0 0 5px' }}>{cfg.anexo}{cfg.anexoObrig && <span style={{ color: cores.perigo }}> *</span>}</div>
               <div onClick={() => inputRef.current?.click()}
@@ -923,7 +935,7 @@ NÃO somente se: não for print de WhatsApp, não aparecer nada sobre PrevSempre
               </div>
             </div>
           )}
-          {cfg.conversa && (
+          {cfg.conversa && !soOk && (
             <div>
               <div style={{ fontSize: 12.5, fontWeight: 700, color: cores.suave, margin: '0 0 5px' }}>Conversa do WhatsApp exportada<span style={{ color: cores.perigo }}> *</span></div>
               <div onClick={() => convRef.current?.click()}
