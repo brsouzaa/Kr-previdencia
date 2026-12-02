@@ -1164,7 +1164,10 @@ export default function RevisaoIARetroativo({ setPage }) {
         // e os que vao completar 24h antes da distribuicao das 8h (pend_ate_8h).
         const atras = (tabResumo.pend_atrasados || 0) + (tabResumo.negociacao_vencida || 0)
         const ate8 = tabResumo.pend_ate_8h || 0
-        const hoje = tabResumo.pend_hoje || 0
+        // 02/12/2026 (Bruno): o aviso amarelo (ainda dentro das 24h) so aparece quando tem lead
+        // recebido ha 12h+ sem tabulacao; conta so esses. O vermelho (24h+) continua igual.
+        const idsPend = new Set(tabResumo.ids_pendentes || [])
+        const hoje = mesa.filter(l => idsPend.has(l.id) && (horasDe(l.entregue_vendedora_em) ?? 0) >= HORAS_ATRASADO).length
         if (!atras && !hoje) return null
         const quem = vejoMaisDeUm ? `${primeiroNome(nomeDaMesa) || 'Esta vendedora'} tem` : 'Você tem'
         const vermelho = atras > 0
@@ -1179,7 +1182,7 @@ export default function RevisaoIARetroativo({ setPage }) {
                     {tabResumo.travada
                       ? <b>Enquanto não tabular, não chegam leads novos — os seus ficam guardados e chegam assim que terminar.</b>
                       : 'Tabule para continuar recebendo leads.'}</>
-                : <>⏰ {quem} <b style={{ color: cor }}>{nl(hoje)} sem tabulação</b>, ainda dentro do prazo de {HORAS_TRAVA}h desde que chegaram.</>}
+                : <>⏰ {quem} <b style={{ color: cor }}>{nl(hoje)} sem tabulação há mais de {HORAS_ATRASADO}h</b>, ainda dentro do prazo de {HORAS_TRAVA}h desde que chegaram.</>}
               {ate8 > 0 && <>{' '}<b style={{ color: cores.perigo }}>{nl(ate8)} {ate8 === 1 ? 'completa' : 'completam'} {HORAS_TRAVA}h antes da distribuição das 8h</b> — tabule antes para receber os leads das 8h.</>}
             </span>
             <button style={s.btnAcao(cor)} onClick={() => setSoPendentes(v => !v)}>
