@@ -952,9 +952,13 @@ export default function RevisaoIARetroativo({ setPage }) {
   // ===== NÚMEROS DO TOPO — todos sobre mesaFiltrada (ver nota acima) =====
   const caiuHoje = mesaFiltrada.filter(l => l._aba !== 'fechou' && l._aba !== 'recuperar'
     && diaBR(l.entregue_vendedora_em) === hojeBR()).length
-  const falouHoje = mesaFiltrada.filter(l => diaBR(l.vend_contato_em) === hojeBR()).length
+  // 03/12/2026 (Bruno): tabular "Em negociação" ou "Não quis fechar" também é ter falado com a cliente.
+  // Antes só contava o "Peguei/WhatsApp" — quem tabulava direto aparecia como "sem contato" (caso Thamires).
+  const tabulouHoje = (l) => { const t = tabMap[l.id]; return !!t && (t.resultado === 'negociacao' || t.resultado === 'nao_quis') && diaBR(t.tab_em) === hojeBR() }
+  const falouHoje = mesaFiltrada.filter(l => diaBR(l.vend_contato_em) === hojeBR() || tabulouHoje(l)).length
+  // 03/12/2026 (Bruno): "ainda sem contato" = caiu hoje e ninguém marcou nada (está em Novos ou Atrasados) — o mesmo número das abas.
   const semContatoHoje = mesaFiltrada.filter(l => diaBR(l.entregue_vendedora_em) === hojeBR()
-    && !l.vend_contato_em && l._aba !== 'fechou' && l._aba !== 'recuperar').length
+    && (l._aba === 'hoje' || l._aba === 'represado')).length
   // "Atrasado" = na fila sem ninguém encostar há 48h+. É o número que se cobra.
   const parados48 = mesaFiltrada.filter(l => (l._aba === 'hoje' || l._aba === 'represado') && (l._h ?? 0) >= 48).length
   const naMesa = conta('hoje') + conta('represado') + conta('contato') + conta('retomar')
