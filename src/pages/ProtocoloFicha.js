@@ -459,7 +459,9 @@ export const ACOES_POR_ETAPA = {
   cancelado_inss: ['protocolado', 'cancelado_inss_dados', 'observacao', 'voltar_fila'],   // 18/11/2026 (Bruno)
 }
 
-export function ModalAcao({ caso, acao, inicial, onClose, onFeito }) {
+// 03/12/2026 (Bruno): 'bloqueio' (opcional) = motivo que impede salvar (hoje: Passo 5 do Meu INSS sem registro,
+// mandado pela ficha). 'onIrBloqueio' leva a pessoa ate onde resolve. Sem a prop, o modal fica igual a antes.
+export function ModalAcao({ caso, acao, inicial, onClose, onFeito, bloqueio = null, onIrBloqueio }) {
   const cfg = ACOES[acao]
   const isMobile = useIsMobile()
   const [v, setV] = useState(() => {
@@ -507,6 +509,7 @@ export function ModalAcao({ caso, acao, inicial, onClose, onFeito }) {
   if (!cfg) return null
   const faltando = (cfg.campos || []).filter(c => (c.obrig || (c.obrigSe && c.obrigSe(v))) && !String(v[c.k] ?? '').trim()).map(c => c.l)
   if (cfg.anexoObrig && !arquivo) faltando.unshift(cfg.anexo)
+  if (bloqueio) faltando.unshift('Passo 5 do Meu INSS')
   const pode = faltando.length === 0 && !salvando
 
   async function salvar() {
@@ -571,6 +574,12 @@ export function ModalAcao({ caso, acao, inicial, onClose, onFeito }) {
           <button onClick={onClose} aria-label="Fechar" style={{ border: 'none', background: 'transparent', fontSize: 20, cursor: 'pointer', color: cores.suave }}>✕</button>
         </div>
         <div style={{ padding: 20, display: 'grid', gap: 14 }}>
+          {bloqueio && (
+            <div style={{ color: '#7f1d1d', background: hexA(cores.perigo, 0.08), border: `1px solid ${hexA(cores.perigo, 0.3)}`, borderRadius: 10, padding: '10px 12px', fontSize: 13, fontWeight: 600, display: 'grid', gap: 8 }}>
+              <div>⚠️ {bloqueio}</div>
+              {onIrBloqueio && <button type="button" onClick={onIrBloqueio} style={{ ...btn(cores.perigo, false), justifySelf: 'start', padding: '6px 11px', fontSize: 12.5 }}>Ir para o Passo 5</button>}
+            </div>
+          )}
           {cfg.nota && <div style={{ fontSize: 12.5, color: cores.suave, background: cores.chipBg, borderRadius: 10, padding: '8px 12px' }}>{cfg.nota}</div>}
           {cfg.anexo && (
             <div>
@@ -720,7 +729,11 @@ const ICONE_EVENTO = {
 // 26/11/2026 (Bruno): na hora do protocolo a Jessica marca se o posto Mercantil apareceu no PASSO 5 do INSS
 // (lista de agencias do banco). "Tem PA" guarda o nome exato no INSS; "Nao tem PA" tira o posto das
 // sugestoes (protocolo_marcar_pa) e a lista recarrega com a proxima opcao. Nao trava o protocolo.
-function CepMercantil({ cpf, copiar, mostrar }) {
+// 03/12/2026 (Bruno): PASSO 5 (Orgao Pagador) — abaixo do CEP sugerido a Jessica registra qual pagador escolheu no
+// Meu INSS: "PA do card" ou "outro pagador" (texto obrigatorio), com print opcional (bucket protocolo-inss,
+// passo5/{cpf}/{timestamp}.png). Grava por protocolo_registrar_passo5. O nivel do 1o ponto (comprovada/teste/normal)
+// sobe para a ficha (onNivel): com comprovada ou teste, "Marcar como protocolado" so salva depois do registro.
+function CepMercantil({ cpf, copiar, mostrar, caso, onPasso5, onNivel }) {
   const [r, setR] = useState(null)
   const [verTodos, setVerTodos] = useState(false)
   const [recarga, setRecarga] = useState(0)
@@ -728,13 +741,56 @@ function CepMercantil({ cpf, copiar, mostrar }) {
   const [paEnviando, setPaEnviando] = useState('')  // cep sendo gravado
   const [paMarcados, setPaMarcados] = useState({})  // cep -> nome exato no INSS (ou '') marcado nesta tela
   const [paConfirma, setPaConfirma] = useState('')  // "Nao tem PA" pede 2o clique: tira o posto das sugestoes de TODAS as clientes
+  // 03/12/2026: passo 5 (orgao pagador)
+  const [p5, setP5] = useState({ modo: null, pagador: '', arquivo: null, enviando: false, editando: false })
+  const [p5Local, setP5Local] = useState(null)   // o que acabou de ser gravado (antes da ficha recarregar)
   useEffect(() => {
     let vivo = true
     supabase.rpc('protocolo_cep_mercantil', { p_cpf: soDig(cpf) })
       .then(({ data, error }) => { if (vivo) setR(error ? { ok: false, erro: error.message } : (data || { ok: false })) })
     return () => { vivo = false }
   }, [cpf, recarga])
+  // 03/12/2026: avisa a ficha o nivel do 1o ponto mostrado (o "PA do card")
+  useEffect(() => {
+    if (!onNivel) return
+    const p0 = r && r.ok && Array.isArray(r.pontos) ? r.pontos[0] : null
+    onNivel(p0 ? (p0.nivel || null) : null)
+    // eslint-disable-next-line
+  }, [r])
   const avisar = (t, tipo) => { if (mostrar) mostrar(t, tipo) }
+  const registrado5 = p5Local || (caso && caso.passo5_registrado_em
+    ? { escolheu_pa: caso.passo5_escolheu_pa === true, pagador: caso.passo5_pagador || '', em: caso.passo5_registrado_em, print: caso.passo5_print_url || null }
+    : null)
+  function escolherPrint5(f) {
+    if (!f) { setP5(s => ({ ...s, arquivo: null })); return }
+    if (!/^image\//.test(f.type || '')) { avisar('O print precisa ser imagem (PNG ou JPG)', 'erro'); return }
+    if (f.size > 10 * 1024 * 1024) { avisar('Print maior que 10 MB', 'erro'); return }
+    setP5(s => ({ ...s, arquivo: f }))
+  }
+  async function registrarPasso5(escolheuPa) {
+    const pagador = escolheuPa ? null : p5.pagador.trim()
+    if (!escolheuPa && !pagador) { avisar('Escreva qual pagador apareceu/escolheu', 'erro'); return }
+    setP5(s => ({ ...s, enviando: true }))
+    try {
+      let caminho = null
+      if (p5.arquivo) {
+        caminho = `passo5/${soDig(cpf)}/${Date.now()}.png`
+        const { error: eUp } = await supabase.storage.from(BUCKET).upload(caminho, p5.arquivo, { contentType: p5.arquivo.type || 'image/png', upsert: false })
+        if (eUp) throw new Error('o print não subiu (' + eUp.message + ')')
+      }
+      const { data, error } = await supabase.rpc('protocolo_registrar_passo5', {
+        p_cpf: soDig(cpf), p_escolheu_pa: escolheuPa, p_pagador: pagador, p_print_url: caminho,
+      })
+      if (error || !data?.ok) throw new Error(error?.message || data?.erro || 'erro')
+      setP5Local({ escolheu_pa: escolheuPa, pagador: pagador ? pagador.toUpperCase() : '', em: new Date().toISOString(), print: caminho || (registrado5 && registrado5.print) || null })
+      setP5({ modo: null, pagador: '', arquivo: null, enviando: false, editando: false })
+      avisar('Passo 5 registrado')
+      if (onPasso5) onPasso5()
+    } catch (e) {
+      setP5(s => ({ ...s, enviando: false }))
+      avisar('Não gravou o passo 5: ' + String(e.message || e), 'erro')
+    }
+  }
   async function marcarPa(cep, temPa, nomeInss, apsNome) {
     setPaEnviando(cep)
     const { data, error } = await supabase.rpc('protocolo_marcar_pa', {
@@ -804,6 +860,59 @@ function CepMercantil({ cpf, copiar, mostrar }) {
       )}
     </div>
   )
+  // 03/12/2026 (Bruno): PASSO 5 — qual pagador a Jessica escolheu no Meu INSS
+  const obrig5 = ['comprovada', 'teste'].includes(pts[0] && pts[0].nivel)
+  const reg5 = registrado5
+  const passo5 = !pts.length ? null : (
+    <div id="protocolo-passo5" style={{ display: 'grid', gap: 8, padding: 12, borderRadius: 12, background: '#fff',
+      border: `1.5px solid ${reg5 ? hexA(cores.ok, 0.35) : obrig5 ? hexA(cores.perigo, 0.4) : cores.cardBorda}` }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ fontWeight: 800, fontSize: 13.5, color: cores.texto }}>Passo 5 — qual pagador você escolheu?</div>
+        {(!reg5 || p5.editando) && (
+          <span style={{ fontSize: 11, fontWeight: 800, borderRadius: 999, padding: '2px 9px', color: obrig5 ? cores.perigo : cores.suave, background: obrig5 ? hexA(cores.perigo, 0.08) : cores.chipBg }}>
+            {obrig5 ? 'obrigatório antes de marcar protocolado' : 'opcional'}
+          </span>
+        )}
+      </div>
+      {reg5 && !p5.editando ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 13 }}>
+          <span style={{ fontWeight: 800, color: reg5.escolheu_pa ? cores.ok : '#b45309', overflowWrap: 'anywhere' }}>
+            {reg5.escolheu_pa ? 'Passo 5: PA do card ✅' : `Passo 5: outro pagador ⚠️ (${reg5.pagador || '—'})`}
+          </span>
+          <span style={{ fontSize: 12, color: cores.suave }}>{fmtDataHora(reg5.em)}</span>
+          {reg5.print && <button type="button" onClick={() => abrirArquivo(reg5.print)} style={{ ...btn('#475569', false), padding: '4px 9px', fontSize: 12 }}>🖼️ Ver print</button>}
+          <button type="button" onClick={() => setP5({ modo: null, pagador: reg5.escolheu_pa ? '' : (reg5.pagador || ''), arquivo: null, enviando: false, editando: true })}
+            style={{ ...btn(AZ, false), padding: '4px 9px', fontSize: 12 }}>✏️ Corrigir</button>
+        </div>
+      ) : (
+        <>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12, color: cores.suave }}>
+            <span style={{ fontWeight: 600 }}>Print do passo 5 (opcional):</span>
+            <input type="file" accept="image/*" disabled={p5.enviando} onChange={e => escolherPrint5(e.target.files?.[0] || null)} style={{ fontSize: 12, maxWidth: '100%' }} />
+          </label>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button type="button" disabled={p5.enviando} onClick={() => registrarPasso5(true)}
+              style={{ ...btn(cores.ok), padding: '7px 12px', fontSize: 13 }}>{p5.enviando && p5.modo !== 'outro' ? 'Gravando…' : '✅ Escolhi o PA do card'}</button>
+            <button type="button" disabled={p5.enviando} onClick={() => setP5(s => ({ ...s, modo: s.modo === 'outro' ? null : 'outro' }))}
+              style={{ ...btn('#b45309', p5.modo === 'outro'), padding: '7px 12px', fontSize: 13 }}>⚠️ Escolhi outro pagador</button>
+            {reg5 && p5.editando && <button type="button" disabled={p5.enviando} onClick={() => setP5({ modo: null, pagador: '', arquivo: null, enviando: false, editando: false })}
+              style={{ ...btn('#475569', false), padding: '7px 12px', fontSize: 13 }}>Cancelar</button>}
+          </div>
+          {p5.modo === 'outro' && (
+            <div style={{ display: 'grid', gap: 6, padding: 10, borderRadius: 10, background: hexA('#f59e0b', 0.07), border: `1px solid ${hexA('#b45309', 0.25)}` }}>
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: cores.suave }}>Qual pagador apareceu/escolheu? <span style={{ color: cores.perigo }}>*</span></div>
+              <input value={p5.pagador} onChange={e => setP5(s => ({ ...s, pagador: e.target.value }))} placeholder="Ex.: BANCO DO BRASIL - AG CENTRO"
+                style={{ padding: '8px 10px', borderRadius: 8, border: `1px solid ${cores.cardBorda}`, fontFamily: 'inherit', fontSize: 13, minWidth: 0 }} />
+              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <button type="button" disabled={p5.enviando || !p5.pagador.trim()} onClick={() => registrarPasso5(false)}
+                  style={{ ...btn('#b45309'), padding: '6px 12px', fontSize: 12.5, opacity: p5.pagador.trim() ? 1 : 0.45 }}>{p5.enviando ? 'Gravando…' : 'Salvar'}</button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
   return (
     <div style={{ ...card, padding: 18, border: `1.5px solid ${pts.length ? hexA(AZ, 0.45) : hexA('#d97706', 0.45)}`, background: pts.length ? `linear-gradient(135deg, #ffffff 30%, ${hexA(AZ, 0.07)})` : hexA('#f59e0b', 0.05) }}>
       <div style={{ ...tituloSecao, color: pts.length ? AZ : '#b45309' }}>🏦 CEP de sugestão do banco (Mercantil)</div>
@@ -823,6 +932,7 @@ function CepMercantil({ cpf, copiar, mostrar }) {
             </>
           )}
           <div style={{ fontSize: 12, fontWeight: 700, color: '#92400e', background: hexA('#f59e0b', 0.1), borderRadius: 8, padding: '6px 9px' }}>⚠️ Só no campo do banco de preferência. O endereço da cliente continua o dela.</div>
+          {passo5}
         </div>
       ) : (
         <div style={{ fontSize: 13.5, color: '#7f1d1d', fontWeight: 600 }}>
@@ -861,6 +971,9 @@ function FichaProtocoloCaso({ cpf, casoId, onTrocarCaso, modo = 'gaveta', onFech
   const [verMotivos, setVerMotivos] = useState(false)
   const [baixando, setBaixando] = useState(false)
   const [verMais, setVerMais] = useState(false)   // 02/11: dados do protocolo recolhidos depois de protocolar
+  // 03/12/2026 (Bruno): nivel do 1o ponto do card do CEP (comprovada/teste/normal) e passo 5 gravado nesta tela
+  const [nivelCep, setNivelCep] = useState(null)
+  const [passo5Ok, setPasso5Ok] = useState(false)
   // 29/10/2026 (Bruno): contratos ASSINADOS do ZapSign, um PDF por contrato (honorarios, procuracao,
   // termo). A edge function zapsign-contratos-pdf baixa e guarda no bucket; aqui so lista e abre.
   const [contratos, setContratos] = useState([])
@@ -1541,7 +1654,8 @@ function FichaProtocoloCaso({ cpf, casoId, onTrocarCaso, modo = 'gaveta', onFech
       <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'minmax(0, 1.15fr) minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
         <div style={{ display: 'grid', gap: 16, minWidth: 0 }}>
           {caixaAntes}
-          <CepMercantil cpf={caso.cpf} copiar={copiar} mostrar={mostrar} />
+          <CepMercantil cpf={caso.cpf} copiar={copiar} mostrar={mostrar} caso={caso} onNivel={setNivelCep}
+            onPasso5={() => { setPasso5Ok(true); carregar(); onMudou && onMudou() }} />
           {blocoProtocolo}
           {meuINSS}
           {blocoContratos}
@@ -1557,7 +1671,10 @@ function FichaProtocoloCaso({ cpf, casoId, onTrocarCaso, modo = 'gaveta', onFech
       </div>
       {modal && (
         <ModalAcao caso={caso} acao={modal} onClose={() => setModal(null)}
-          onFeito={() => { setModal(null); mostrar('Salvo'); carregar(); onMudou && onMudou() }} />
+          onFeito={() => { setModal(null); mostrar('Salvo'); carregar(); onMudou && onMudou() }}
+          bloqueio={modal === 'protocolado' && ['comprovada', 'teste'].includes(nivelCep) && !caso.passo5_registrado_em && !passo5Ok
+            ? 'Registre o Passo 5 antes: no card "CEP de sugestão do banco", diga qual pagador você escolheu no Meu INSS.' : null}
+          onIrBloqueio={() => { setModal(null); setTimeout(() => { const el = document.getElementById('protocolo-passo5'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, 60) }} />
       )}
     </div>
   )
