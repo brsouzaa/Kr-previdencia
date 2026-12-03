@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/AuthContext'
 import UploadDocumento from '../components/UploadDocumento'
-import ValidacaoVendaIA from '../components/ValidacaoVendaIA'
+import ValidacaoVendaIA, { resumoValidacao, SeloRascunho } from '../components/ValidacaoVendaIA'
 
 const s = {
   card: { background: '#ffffff', border: '0.5px solid rgba(15,23,42,0.08)', borderRadius: 14, padding: '1.5rem', marginBottom: 14 },
@@ -186,6 +186,37 @@ function apagarRascunhoDe(uid) {
   try { window.localStorage.removeItem(k) } catch (_) {}
 }
 
+// 02/12/2026 (Bruno) — RASCUNHO NO SERVIDOR (1 por CPF, tabela cliente_rascunho). Salva sozinho a partir do CPF
+// valido; quem esta com o lead do CPF ve e continua de onde parou. Some depois de 15 dias sem ninguem mexer.
+// O rascunho deste navegador (acima) continua igual. "Meus clientes > Continuar" grava { cpf, em } em
+// kr_abrir_rascunho e troca pra esta tela (mesmo esquema do kr_venda_cpf da Mesa).
+const RECADO_RASCUNHO = 'kr_abrir_rascunho'
+function lerRecadoRascunho() {
+  let raw = null
+  try { raw = window.localStorage.getItem(RECADO_RASCUNHO); window.localStorage.removeItem(RECADO_RASCUNHO) } catch (_) { return null }
+  try {
+    const j = raw ? JSON.parse(raw) : null
+    const d = String((j && j.cpf) || '').replace(/\D/g, '')
+    return d.length === 11 && Date.now() - Number(j.em || 0) < 5 * 60 * 1000 ? d : null
+  } catch (_) { return null }
+}
+// JSON com as chaves em ordem: compara o conteudo sem depender da ordem dos campos
+const estavel = (x) => JSON.stringify(x, (k, v) => (v && typeof v === 'object' && !Array.isArray(v)
+  ? Object.keys(v).sort().reduce((o, kk) => { o[kk] = v[kk]; return o }, {}) : v))
+function haQuanto(iso) {
+  const min = Math.floor((Date.now() - new Date(iso).getTime()) / 60000)
+  if (!(min >= 0)) return ''
+  if (min < 1) return 'agora'
+  if (min < 60) return `há ${min} min`
+  const h = Math.floor(min / 60)
+  if (h < 24) return `há ${h} hora${h > 1 ? 's' : ''}`
+  const dd = Math.floor(h / 24)
+  return `há ${dd} dia${dd > 1 ? 's' : ''}`
+}
+const quandoBR = (iso) => new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às')
+const qtdDocsRascunho = (d) => Object.values((d && d.docs) || {}).filter(Boolean).length +
+  Object.values((d && d.val && d.val.arq) || {}).reduce((n, l) => n + (Array.isArray(l) ? l.length : 0), 0)
+
 // 30/10 (Bruno) — PRE-PREENCHIMENTO. Helpers de formato.
 // "29/08/2022" -> "2022-08-29" (campo date); ISO passa direto.
 function dataISO(v) {
@@ -239,6 +270,16 @@ export default function NovoCliente({ onSucesso }) {
   // 18/11/2026 (Bruno): rascunho recuperado (aviso no topo) e advogado do rascunho esperando a lista carregar
   const [rascunho, setRascunho] = useState(null)
   const advPendenteRef = useRef('')
+  // 02/12/2026 (Bruno): rascunho no servidor. rascSrv = { cpf, status: 'ativo'|'perguntar'|'bloqueado', info }.
+  // So salva com status 'ativo' (CPF conferido e sem rascunho de outra pessoa esperando resposta).
+  const [rascSrv, setRascSrv] = useState(null)
+  const [rascSalvoEm, setRascSalvoEm] = useState(null)
+  const rascBaseRef = useRef('')    // conteudo que ja esta salvo (nao salva de novo sem mudanca)
+  const rascCpfRef = useRef('')     // CPF ja conferido no servidor
+  // o que esta na validacao da I.A (perfil, anexos, relato, pergunta, ultimo resultado) — vai junto no rascunho
+  const [valEstado, setValEstado] = useState(null)
+  const [valInicial, setValInicial] = useState(null)
+  const [valVersao, setValVersao] = useState(0)
 
   const [c, setC] = useState({
     produto: '', // vazio inicialmente — vendedor escolhe primeiro
@@ -330,6 +371,9 @@ export default function NovoCliente({ onSucesso }) {
   // dele. O produto continua trocavel pelo "trocar" do topo. Sem recado valido
   // (abriu a tela pelo menu), nada muda.
   useEffect(() => {
+    // 02/12/2026 (Bruno): veio de "Meus clientes > Rascunhos > Continuar"
+    const rc = lerRecadoRascunho()
+    if (rc) { abrirRascunhoDoServidor(rc); return }
     const r = lerRecadoDaMesa()
     // 18/11/2026 (Bruno): rascunho guardado. Vale se abriu pelo menu, ou se o "Fechou!" trouxe a MESMA cliente.
     // Se o "Fechou!" trouxe OUTRA cliente, abre a cliente nova (o rascunho antigo e substituido).
@@ -340,12 +384,15 @@ export default function NovoCliente({ onSucesso }) {
     setC(prev => ({ ...prev, produto: prev.produto || 'Maternidade Mãe', cpf }))
     verificarCpfDuplicado(cpf)
     preencherDoHistorico(cpf, r.lead, 'Maternidade Mãe')
+    buscarRascunhoServidor(cpf)   // 02/12: o lead pode ja ter rascunho (dela ou de quem estava com ele antes)
     // eslint-disable-next-line
   }, [])
 
   // 18/11/2026 (Bruno) — volta o que estava digitado. Documentos voltam pelo link ja enviado (valorInicial).
-  function restaurarRascunho(d) {
+  function restaurarRascunho(d, origem) {
     setC(prev => ({ ...prev, ...d.c }))
+    // 02/12/2026: a validacao da I.A volta junto (perfil, anexos, relato, pergunta, ultimo resultado)
+    setValInicial(d.val || null); setValEstado(d.val || null); setValVersao(x => x + 1)
     if (d.docs) setDocs(d.docs)
     if (Array.isArray(d.refs) && d.refs.length) setRefs(d.refs)
     if (d.tempId) tempIdRef.current = d.tempId
@@ -355,15 +402,78 @@ export default function NovoCliente({ onSucesso }) {
     setCidadeStatus(d.endLockado ? 'ok' : (d.cidadeStatus || null))
     advPendenteRef.current = d.advogadoSel || ''
     setDocsVersao(x => x + 1)
-    setRascunho({ cpf: d.c.cpf || '', nome: d.c.nome || '', em: d.em })
+    setRascunho({ cpf: d.c.cpf || '', nome: d.c.nome || '', em: d.em, por: (origem && origem.por) || '' })
     const cpf = d.c.cpf || ''
     if (String(cpf).replace(/\D/g, '').length === 11) {
       verificarCpfDuplicado(cpf)
       preencherDoHistorico(cpf, null, d.c.produto)   // so completa campo vazio; reaproveita a validacao aprovada
+      if (!origem) buscarRascunhoServidor(cpf, { localMeu: true })   // 02/12: rascunho deste navegador
     }
   }
+
+  // 02/12/2026 (Bruno) — RASCUNHO NO SERVIDOR
+  async function buscarRascunhoServidor(cpfMask, opc) {
+    const d = String(cpfMask || '').replace(/\D/g, '')
+    if (d.length !== 11 || !cpfValido(d) || rascCpfRef.current === d) return
+    rascCpfRef.current = d
+    let r = null
+    try {
+      const { data, error } = await supabase.rpc('rascunho_buscar', { p_cpf: d })
+      if (error) { rascCpfRef.current = ''; return }
+      r = data || null
+    } catch (_) { rascCpfRef.current = ''; return }
+    if (rascCpfRef.current !== d) return   // trocou o CPF enquanto buscava
+    if (!r) { setRascSrv({ cpf: d, status: 'ativo' }); return }
+    if (r.bloqueado) { setRascSrv({ cpf: d, status: 'bloqueado', info: r }); return }
+    // o rascunho deste navegador ja e o dela: segue sem perguntar (o salvamento sincroniza)
+    if (opc && opc.localMeu && r.eh_meu) { setRascSrv({ cpf: d, status: 'ativo' }); return }
+    setRascSrv({ cpf: d, status: 'perguntar', info: r })
+  }
+  function aplicarRascunhoServidor(info) {
+    const d = info.dados || {}
+    if (d.c) {
+      restaurarRascunho({ ...d, em: new Date(info.em).getTime() }, { por: info.eh_meu ? 'você' : (info.por || 'outra pessoa') })
+      // mesmo produto: a lista de advogados ja esta carregada e nao recarrega — aplica o advogado do rascunho aqui
+      if (d.advogadoSel && d.c.produto === c.produto && advogados.some(a => a.advogado_id === d.advogadoSel)) {
+        setAdvogadoSel(d.advogadoSel); advPendenteRef.current = ''
+      }
+      // o que acabou de voltar ja esta salvo: so salva de novo quando mudar
+      rascBaseRef.current = estavel({ c: { ...c, ...d.c }, docs: d.docs || docs, refs: Array.isArray(d.refs) && d.refs.length ? d.refs : refs, advogadoSel: d.advogadoSel || '', val: d.val || null })
+    }
+    // validacao APROVADA que estava no rascunho (vale 7 dias, mesmo CPF e mesmo filho — o banco confere de novo ao salvar)
+    const v = info.validacao
+    if (v && v.resultado === 'aprovado' && v.id && v.em && Date.now() - new Date(v.em).getTime() < 7 * 86400000) {
+      setRevalidar(false); setReuso({ id: v.id, perfil: v.perfil, em: v.em, dn: v.dn, cpf: info.cpf })
+    }
+    rascCpfRef.current = info.cpf
+    setRascSrv({ cpf: info.cpf, status: 'ativo' })
+  }
+  async function abrirRascunhoDoServidor(cpf) {
+    rascCpfRef.current = cpf
+    try {
+      const { data } = await supabase.rpc('rascunho_buscar', { p_cpf: cpf })
+      if (data && !data.bloqueado && data.dados) { aplicarRascunhoServidor(data); return }
+    } catch (_) { /* cai no caminho normal abaixo */ }
+    rascCpfRef.current = ''
+    const m = maskCPF(cpf)
+    setC(prev => ({ ...prev, cpf: m }))
+    verificarCpfDuplicado(m)
+    buscarRascunhoServidor(m)
+  }
+  async function rascunhoNaoUsar() {
+    const d = rascSrv && rascSrv.cpf
+    setRascSrv({ cpf: d, status: 'ativo' })
+    try { await supabase.rpc('rascunho_fechar', { p_cpf: d, p_status: 'descartado' }) } catch (_) {}
+  }
   function apagarRascunho() { apagarRascunhoDe(profile?.id) }
-  function descartarRascunho() { apagarRascunho(); setRascunho(null); novoCadastro() }
+  function descartarRascunho() {
+    // 02/12/2026: descarta tambem o rascunho do servidor deste CPF
+    const d = String(c.cpf || '').replace(/\D/g, '')
+    if (d.length === 11 && rascSrv && rascSrv.status === 'ativo' && rascSrv.cpf === d) {
+      supabase.rpc('rascunho_fechar', { p_cpf: d, p_status: 'descartado' }).then(() => {}, () => {})
+    }
+    apagarRascunho(); setRascunho(null); novoCadastro()
+  }
 
   // grava o rascunho (meio segundo depois da ultima mudanca). Tela vazia nao grava; tela de "salvo" nao grava.
   useEffect(() => {
@@ -374,12 +484,12 @@ export default function NovoCliente({ onSucesso }) {
       try {
         window.localStorage.setItem(chaveRascunho(profile.id), JSON.stringify({
           v: 1, em: Date.now(), c, docs, refs, advogadoSel, tempId: tempIdRef.current,
-          endLockado, cepSemRua, cepSemBairro, cepStatus, cidadeStatus,
+          endLockado, cepSemRua, cepSemBairro, cepStatus, cidadeStatus, val: valEstado || null,
         }))
       } catch (_) { /* navegador sem espaco/bloqueado: segue sem rascunho */ }
     }, 500)
     return () => clearTimeout(t)
-  }, [profile?.id, salvo, c, docs, refs, advogadoSel, endLockado, cepSemRua, cepSemBairro, cepStatus, cidadeStatus])
+  }, [profile?.id, salvo, c, docs, refs, advogadoSel, endLockado, cepSemRua, cepSemBairro, cepStatus, cidadeStatus, valEstado])
 
   // 30/10 (Bruno) — PRE-PREENCHIMENTO. Fontes, nesta ordem de prioridade:
   //   1) lead da Mesa do Retroativo (so quando veio pelo botao "Fechou!"): nome, telefone, filho, vinculo do Gerid
@@ -562,6 +672,33 @@ export default function NovoCliente({ onSucesso }) {
     c.data_nascimento_bebe === dataISO(reuso.dn) && c.motivo_aprovacao === MOTIVO_DO_PERFIL[reuso.perfil]
   const validacaoEfetiva = validacao || (reusoOk
     ? { ok: true, id: reuso.id, perfil: reuso.perfil, resultado: 'aprovado', reaproveitada: true, em: reuso.em } : null)
+
+  // 02/12/2026 (Bruno): salva o rascunho no servidor 1,5s depois da ultima mudanca (so com CPF conferido)
+  useEffect(() => {
+    const d = String(c.cpf || '').replace(/\D/g, '')
+    if (!profile?.id || salvo || !rascSrv || rascSrv.status !== 'ativo' || rascSrv.cpf !== d) return
+    const advAtual = advogadoSel || advPendenteRef.current || ''   // advogado do rascunho ainda esperando a lista carregar
+    const chave = estavel({ c, docs, refs, advogadoSel: advAtual, val: valEstado || null })
+    if (chave === rascBaseRef.current) return
+    const t = setTimeout(async () => {
+      const dados = { v: 1, em: Date.now(), c, docs, refs, advogadoSel: advAtual, tempId: tempIdRef.current,
+        endLockado, cepSemRua, cepSemBairro, cepStatus, cidadeStatus, val: valEstado || null }
+      const ve = validacaoEfetiva
+      const resumo = ve && ve.resultado === 'aprovado' && ve.id
+        ? { resultado: 'aprovado', tipo: 'aprovado', nivel: 'ok', icone: '✅', titulo: 'Aprovado — falta só cadastrar', id: ve.id,
+            perfil: ve.perfil || (valEstado && valEstado.perfil) || null, dn: c.data_nascimento_bebe,
+            em: ve.em || (ve._em ? new Date(ve._em).toISOString() : new Date().toISOString()) }
+        : resumoValidacao(valEstado && valEstado.res)
+      try {
+        const { data, error } = await supabase.rpc('rascunho_salvar', { p_cpf: d, p_produto: c.produto, p_nome: c.nome, p_dados: dados, p_validacao: resumo })
+        if (error || !data) return
+        if (data.ok) { rascBaseRef.current = chave; setRascSalvoEm(Date.now()) }
+        else if (data.bloqueado) setRascSrv({ cpf: d, status: 'bloqueado', info: data })
+      } catch (_) { /* sem internet: tenta de novo na proxima mudanca */ }
+    }, 1500)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line
+  }, [profile?.id, salvo, rascSrv, c, docs, refs, advogadoSel, valEstado, validacaoEfetiva?.id])
 
   const camposBasicosOk = c.nome.trim() && c.cpf && c.rg && c.telefone &&
                           c.email.trim() && c.cep &&
@@ -758,6 +895,8 @@ export default function NovoCliente({ onSucesso }) {
       setEmissao(em)
       setSalvo(data)
       apagarRascunho(); setRascunho(null)   // 18/11/2026: salvou, o rascunho acabou
+      // 02/12/2026: o rascunho do servidor deste CPF tambem acaba
+      try { supabase.rpc('rascunho_fechar', { p_cpf: String(c.cpf || '').replace(/\D/g, ''), p_status: 'finalizado', p_cliente_id: data.id }).then(() => {}, () => {}) } catch (_) {}
     } catch (err) {
       // 30/10 (Bruno): explicar o motivo em vez de "TypeError: Failed to fetch".
       // Os dados e documentos continuam no formulario: e so corrigir e salvar de novo.
@@ -785,6 +924,9 @@ export default function NovoCliente({ onSucesso }) {
     setPrefill(null); setRevalidar(false); setReuso(null); prefillCpfRef.current = ''
     tempIdRef.current = `temp_${Date.now()}_${Math.random().toString(36).slice(2,8)}`
     apagarRascunho(); setRascunho(null); advPendenteRef.current = ''   // 18/11/2026
+    // 02/12/2026: limpa a tela; o rascunho do servidor continua guardado (aparece em Meus clientes)
+    setRascSrv(null); setRascSalvoEm(null); rascBaseRef.current = ''; rascCpfRef.current = ''
+    setValEstado(null); setValInicial(null); setValVersao(x => x + 1)
   }
 
   if (salvo) return (
@@ -941,9 +1083,16 @@ export default function NovoCliente({ onSucesso }) {
         <div>
           <div style={{ fontSize: 20, fontWeight: 500, color: '#0f172a', marginBottom: 4 }}>➕ Novo cliente</div>
           <div style={{ fontSize: 13, color: '#5b6b84' }}>Preencha os dados e anexe os documentos do cliente</div>
+          {rascSalvoEm && rascSrv && rascSrv.status === 'ativo' && (
+            <div style={{ marginTop: 8, display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 12.5, color: '#065f46', background: 'rgba(52,211,153,.12)', border: '1px solid rgba(5,150,105,.3)', borderRadius: 999, padding: '3px 10px' }}>
+              💾 Rascunho salvo às {new Date(rascSalvoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} — pode atender outra cliente, nada se perde
+            </div>
+          )}
           {rascunho && (
             <div style={{ marginTop: 10, padding: '8px 12px', background: 'rgba(52,211,153,.12)', border: '1px solid rgba(5,150,105,.3)', borderRadius: 8, fontSize: 12.5, color: '#065f46', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-              <span>♻️ Recuperamos o cadastro que você estava digitando{rascunho.nome ? ` (${rascunho.nome})` : rascunho.cpf ? ` (CPF ${rascunho.cpf})` : ''}{rascunho.em ? ` — guardado às ${new Date(rascunho.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}. Confira os dados e siga.</span>
+              <span>{rascunho.por
+                ? <>♻️ Rascunho retomado{rascunho.nome ? ` (${rascunho.nome})` : ''} — salvo por {rascunho.por}{rascunho.em ? ` em ${quandoBR(rascunho.em)}` : ''}. Confira os dados e siga de onde parou.</>
+                : <>♻️ Recuperamos o cadastro que você estava digitando{rascunho.nome ? ` (${rascunho.nome})` : rascunho.cpf ? ` (CPF ${rascunho.cpf})` : ''}{rascunho.em ? ` — guardado às ${new Date(rascunho.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}. Confira os dados e siga.</>}</span>
               <button type="button" onClick={descartarRascunho} style={{ padding: '4px 10px', background: '#ffffff', color: '#b91c1c', border: '1px solid rgba(185,28,28,.35)', borderRadius: 6, fontSize: 12, cursor: 'pointer' }}>Descartar e começar do zero</button>
             </div>
           )}
@@ -977,8 +1126,9 @@ export default function NovoCliente({ onSucesso }) {
             <label style={s.label}>CPF *</label>
             <input style={(c.cpf && !cpfOk) || duplicadoBloqueia ? s.inputErr : s.input}
               value={c.cpf}
-              onChange={e => { const v = maskCPF(e.target.value); set('cpf', v); setDuplicado(null); if (v.replace(/\D/g, '') !== prefillCpfRef.current) prefillCpfRef.current = '' }}
-              onBlur={() => { verificarCpfDuplicado(c.cpf); preencherDoHistorico(c.cpf, null, c.produto) }}
+              onChange={e => { const v = maskCPF(e.target.value); set('cpf', v); setDuplicado(null); if (v.replace(/\D/g, '') !== prefillCpfRef.current) prefillCpfRef.current = ''
+                if (v.replace(/\D/g, '') !== rascCpfRef.current) { rascCpfRef.current = ''; setRascSrv(null); setRascSalvoEm(null) } }}
+              onBlur={() => { verificarCpfDuplicado(c.cpf); preencherDoHistorico(c.cpf, null, c.produto); buscarRascunhoServidor(c.cpf) }}
               placeholder="000.000.000-00" inputMode="numeric" />
             {c.cpf && !cpfOk && <div style={s.hintErr}>CPF inválido</div>}
             {verificandoCpf && <div style={s.hint}>🔍 Verificando...</div>}
@@ -990,6 +1140,32 @@ export default function NovoCliente({ onSucesso }) {
               placeholder="00.000.000-0" />
           </div>
         </div>
+
+        {/* 02/12/2026 (Bruno): rascunho no servidor deste CPF */}
+        {rascSrv && rascSrv.status === 'perguntar' && rascSrv.cpf === String(c.cpf || '').replace(/\D/g, '') && rascSrv.info && (() => {
+          const i = rascSrv.info
+          const telaTemDados = !!(String(c.telefone || '').trim() || String(c.rg || '').trim() || String(c.cep || '').trim() || Object.values(docs).some(Boolean))
+          const n = qtdDocsRascunho(i.dados)
+          return (
+            <div style={{ margin: '0 0 12px', background: '#EFF4FF', border: '1px solid rgba(29,78,216,.3)', borderLeft: '6px solid #1d4ed8', borderRadius: 12, padding: 14, color: '#1B2430' }}>
+              <div style={{ fontWeight: 900, fontSize: 16 }}>📝 Esta cliente tem um rascunho</div>
+              <div style={{ marginTop: 6, fontSize: 14 }}>Salvo por <b>{i.eh_meu ? 'você' : (i.por || 'outra pessoa')}</b> {haQuanto(i.em)} ({quandoBR(i.em)}).</div>
+              <div style={{ marginTop: 2, fontSize: 12.5, color: '#5b6b84' }}>{[i.nome, i.produto, n ? `${n} documento${n > 1 ? 's' : ''} anexado${n > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')}</div>
+              {i.validacao && <div style={{ marginTop: 8, fontSize: 13 }}>Última validação da I.A: <SeloRascunho v={i.validacao} /></div>}
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+                <button type="button" onClick={() => aplicarRascunhoServidor(i)}
+                  style={{ background: '#132A3E', color: '#fff', border: 'none', borderRadius: 8, padding: '8px 14px', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>Continuar de onde parou</button>
+                <button type="button" onClick={rascunhoNaoUsar}
+                  style={{ background: '#fff', color: '#5b6b84', border: '1px solid #cbd5e1', borderRadius: 8, padding: '8px 14px', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>{telaTemDados ? 'Manter o que está na tela' : 'Começar do zero'}</button>
+              </div>
+            </div>)
+        })()}
+        {rascSrv && rascSrv.status === 'bloqueado' && rascSrv.cpf === String(c.cpf || '').replace(/\D/g, '') && (
+          <div style={{ margin: '0 0 12px', background: '#FFF7E8', border: '1px solid rgba(180,83,9,.3)', borderRadius: 10, padding: '10px 14px', fontSize: 13, color: '#92400e' }}>
+            ⚠️ Este CPF tem um rascunho em andamento com <b>{(rascSrv.info && rascSrv.info.com) || 'outra pessoa'}</b>{rascSrv.info && rascSrv.info.em ? ` (atualizado ${haQuanto(rascSrv.info.em)})` : ''}.
+            Como o lead não está com você, o que você digitar aqui não fica salvo como rascunho.
+          </div>
+        )}
 
         {prefill && (prefill.origem.length > 0 || prefill.validacao) && (
           <div style={{ background: 'rgba(37,99,235,.07)', border: '1px solid rgba(37,99,235,.25)', borderRadius: 10, padding: '10px 14px', fontSize: 13, color: '#1e3a8a', marginBottom: 12 }}>
@@ -1400,6 +1576,9 @@ export default function NovoCliente({ onSucesso }) {
       {ehMae && !(!validacao && reusoOk) && (
         <div style={{ marginBottom: 14 }}>
           <ValidacaoVendaIA
+            key={'val' + valVersao}
+            inicial={valInicial}
+            onEstado={setValEstado}
             supabase={supabase}
             cpf={c.cpf}
             clienteId={null}
