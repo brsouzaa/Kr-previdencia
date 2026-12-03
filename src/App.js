@@ -556,7 +556,8 @@ function AppInner() {
     entregas: <Entregas />,
     lotes_entregues: <LotesEntregues />,
     devolucoes: <Devolucoes />,
-    meus_clientes: <MeusClientes />,
+    // 02/12/2026 (Bruno): "Continuar" dos rascunhos abre o Novo cliente (so pra quem tem a tela)
+    meus_clientes: <MeusClientes onAbrirNovo={paginaPermitida(profile, 'novo_cliente') ? () => setPage('novo_cliente') : undefined} />,
     novo_cliente: <NovoCliente onSucesso={() => setPage('meus_clientes')} />,
     meu_desempenho: <MeuDesempenho />,
     pos_venda: <PosVenda />,
