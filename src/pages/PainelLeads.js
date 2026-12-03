@@ -10,6 +10,8 @@ import { estiloCard as card, hojeISO, useIsMobile } from './ProtocoloFicha'
 // retroativo_reposicao_decidir, retroativo_enviar_manual.
 // 30/11/2026 (Bruno): filtro de EMPRESA (KR padrao | RT | Todos) no painel inteiro (versoes com p_empresa das rpcs)
 // e aba Conversao (rpc retroativo_conversao: venda = contrato assinado, grafico de evolucao, filtro de equipe e vendedora).
+// 03/12/2026 (Bruno): aba "Cotas e ciclo" (rpc retroativo_ciclo_painel) — cota de cada vendedora, o que muda na segunda
+// e o retrabalho automatico (o que mais vende). So le.
 
 const C = { tx: '#0b1220', su: '#475569', linha: '#e2e8f0', ok: '#15803d', okBg: '#dcfce7', az: '#1d4ed8', azBg: '#dbeafe', ve: '#b91c1c', veBg: '#fee2e2', la: '#b45309', laBg: '#fef3c7', rx: '#6d28d9', rxBg: '#ede9fe' }
 const lbl = { fontSize: 11, fontWeight: 800, letterSpacing: '.07em', textTransform: 'uppercase', color: C.su }
@@ -437,6 +439,127 @@ function Conversao({ intervalo, empresa, mobile }) {
   )
 }
 
+// ===== COTAS E CICLO (03/12/2026, Bruno) =====
+// rpc retroativo_ciclo_painel (so le). Cota de cada vendedora = lead novo + retrabalho por dia.
+// Toda segunda 7h50: conversao >= 10% sobe +5 lead novo | 7% a 10% mantem | abaixo de 7% desce -5
+// (teto = cota base + 10, piso 10, precisa de 40 leads). Conversao = contrato assinado / leads, pela DONA do lead,
+// leads entregues de 17 a 3 dias atras. Leandro e RT: cota fixa.
+function CicloCotas({ mobile }) {
+  const [d, setD] = useState(null)
+  const [erro, setErro] = useState('')
+  const carregar = useCallback(async () => {
+    const { data, error } = await supabase.rpc('retroativo_ciclo_painel')
+    if (error || !data?.ok) { setErro(error?.message || data?.erro || 'erro'); return }
+    setErro(''); setD(data)
+  }, [])
+  useEffect(() => { carregar() }, [carregar])
+  if (erro && !d) return <div style={{ color: C.ve, fontSize: 13 }}>Não consegui carregar: {erro}</div>
+  if (!d) return <div style={{ padding: 20, textAlign: 'center', color: C.su, fontSize: 13 }}>Carregando…</div>
+
+  const meta = d.meta || 10
+  const prox = Object.fromEntries((d.proxima_segunda || []).map(x => [x.vendedora_id, x]))
+  const corConv = (c) => (c == null ? C.su : c >= meta ? C.ok : c >= 7 ? C.la : C.ve)
+  const fmt = (c) => (c == null ? '—' : `${String(c).replace('.', ',')}%`)
+  const rt = d.rt || {}
+  const th = { textAlign: 'left', fontSize: 11, fontWeight: 800, letterSpacing: '.05em', textTransform: 'uppercase', color: C.su, padding: '8px 10px', borderBottom: `1px solid ${C.linha}`, whiteSpace: 'nowrap' }
+  const td = { padding: '9px 10px', borderBottom: `1px solid ${C.linha}`, fontSize: 13, verticalAlign: 'top' }
+  const proxCel = (m) => {
+    if (!m.no_ciclo) return <span style={chip(C.su, '#f1f5f9')}>cota fixa</span>
+    const x = prox[m.id]
+    if (!x) return <span style={{ color: C.su }}>—</span>
+    const cor = x.cota_depois > x.cota_antes ? C.ok : x.cota_depois < x.cota_antes ? C.ve : C.su
+    const bg = x.cota_depois > x.cota_antes ? C.okBg : x.cota_depois < x.cota_antes ? C.veBg : '#f1f5f9'
+    return (
+      <div>
+        <span style={chip(cor, bg)}>{x.cota_antes} → {x.cota_depois}</span>
+        <div style={{ fontSize: 11.5, color: C.su, marginTop: 4 }}>{x.regra}</div>
+      </div>
+    )
+  }
+  const tipos = d.retrabalho_tipos || []
+  const maxT = Math.max(...tipos.map(t => t.conversao || 0), 1)
+  return (
+    <div style={{ display: 'grid', gap: 14 }}>
+      <div style={{ fontSize: 12.5, color: C.su, lineHeight: 1.6 }}>
+        Meta <b style={{ color: C.tx }}>{meta}%</b> = contrato assinado ÷ leads, contando para quem está com o lead (leads de 17 a 3 dias atrás).
+        Toda segunda às 7h50: <b style={{ color: C.ok }}>{meta}% ou mais sobe +5</b> · <b style={{ color: C.la }}>7% a {meta}% mantém</b> · <b style={{ color: C.ve }}>abaixo de 7% desce −5</b>
+        {' '}(teto: cota base +10 · piso: 10 · precisa de 40 leads). Leandro e RT têm cota fixa. Atualizado {d.agora}.
+        <button onClick={carregar} style={{ ...btn(), padding: '3px 9px', fontSize: 12, marginLeft: 8 }}>↻</button>
+      </div>
+
+      <div style={{ overflowX: 'auto', border: `1px solid ${C.linha}`, borderRadius: 12 }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 720 }}>
+          <thead><tr>
+            <th style={th}>Vendedora</th><th style={th}>Cota por dia</th><th style={th}>Recebeu hoje</th>
+            <th style={th}>Conversão</th><th style={th}>Na próxima segunda</th>
+          </tr></thead>
+          <tbody>
+            {(d.membros || []).map(m => {
+              const x = prox[m.id]
+              return (
+                <tr key={m.id} style={{ opacity: m.na_dist ? 1 : 0.5 }}>
+                  <td style={td}><b>{m.nome}</b><div style={{ fontSize: 11.5, color: C.su }}>{m.time}{!m.na_dist ? ' · fora da distribuição' : m.time_ativo === false ? ' · começa amanhã' : ''}</div></td>
+                  <td style={{ ...td, whiteSpace: 'nowrap' }}><b>{m.novos ?? '—'}</b> novos + <b>{m.retrabalho}</b> retrabalho{m.base && m.novos !== m.base ? <div style={{ fontSize: 11.5, color: C.su }}>base {m.base}</div> : null}</td>
+                  <td style={{ ...td, whiteSpace: 'nowrap' }}>{m.recebidos_hoje}{m.novos ? <span style={{ color: C.su }}>/{m.novos}</span> : null} novos<div style={{ fontSize: 11.5, color: C.su }}>{m.retrabalho_hoje} de retrabalho</div></td>
+                  <td style={td}>{x ? <><b style={{ color: corConv(x.conversao) }}>{fmt(x.conversao)}</b><div style={{ fontSize: 11.5, color: C.su }}>{x.assinados} de {x.leads} leads</div></> : <span style={{ color: C.su }}>—</span>}</td>
+                  <td style={td}>{proxCel(m)}</td>
+                </tr>
+              )
+            })}
+            <tr>
+              <td style={td}><b style={{ color: C.rx }}>RT</b><div style={{ fontSize: 11.5, color: C.su }}>time · {rt.vendedoras || 0} vendedoras</div></td>
+              <td style={{ ...td, whiteSpace: 'nowrap' }}><b>{rt.teto ?? 'sem teto'}</b> novos + <b>{rt.retrabalho_dia ?? 0}</b> retrabalho<div style={{ fontSize: 11.5, color: C.su }}>no time · retrabalho vem da KR</div></td>
+              <td style={{ ...td, whiteSpace: 'nowrap' }}>{rt.recebidos_hoje}{rt.teto ? <span style={{ color: C.su }}>/{rt.teto}</span> : null} novos<div style={{ fontSize: 11.5, color: C.su }}>{rt.retrabalho_hoje} de retrabalho</div></td>
+              <td style={td}><span style={{ color: C.su }}>—</span></td>
+              <td style={td}><span style={chip(C.su, '#f1f5f9')}>cota fixa</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: mobile ? '1fr' : '1fr 1fr', gap: 14 }}>
+        <Cartao titulo="Retrabalho: que lead mais vende" acento={C.ok}
+          sub={`Retrabalhos liberados há 3+ dias que viraram contrato assinado (média ${fmt(d.retrabalho_media)}). O sistema dá prioridade aos tipos que mais vendem; tipo com menos de 30 leads usa a média.`}>
+          {tipos.map(t => (
+            <div key={t.status + t.origem} style={{ padding: '7px 0', borderTop: `1px solid ${C.linha}` }}>
+              <div style={{ display: 'flex', gap: 8, fontSize: 13 }}>
+                <span style={{ flex: 1, fontWeight: 700 }}>{t.status} <span style={{ color: C.su, fontWeight: 600 }}>· lead {t.origem}</span></span>
+                <b style={{ color: corConv(t.conversao) }}>{fmt(t.conversao)}</b>
+                <span style={{ color: C.su, fontSize: 12, minWidth: 74, textAlign: 'right' }}>{t.vendas} de {t.n}{t.conta ? '' : ' *'}</span>
+              </div>
+              <div style={{ marginTop: 5 }}><Barra v={t.conversao || 0} max={maxT} cor={corConv(t.conversao)} /></div>
+            </div>
+          ))}
+          <div style={{ fontSize: 11.5, color: C.su, paddingTop: 6 }}>Hoje: {d.retrabalho_hoje_total} retrabalhos liberados. * poucos leads, ainda não conta.</div>
+        </Cartao>
+        <Cartao titulo="Quem mais fecha retrabalho" acento={C.az}
+          sub="Quem converte mais escolhe primeiro os melhores leads do retrabalho do dia (precisa de 20 retrabalhos para contar).">
+          {(d.retrabalho_vendedoras || []).map(v => (
+            <div key={v.nome} style={{ display: 'flex', gap: 8, padding: '6px 0', fontSize: 13, borderTop: `1px solid ${C.linha}` }}>
+              <span style={{ flex: 1, fontWeight: 700, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{v.nome}</span>
+              <b style={{ color: v.n >= 20 ? corConv(v.conversao) : C.su }}>{fmt(v.conversao)}</b>
+              <span style={{ color: C.su, fontSize: 12, minWidth: 74, textAlign: 'right' }}>{v.vendas} de {v.n}</span>
+            </div>
+          ))}
+        </Cartao>
+      </div>
+
+      {(d.historico || []).length > 0 && (
+        <Cartao titulo="Histórico do ciclo" acento="#cbd5e1" sub="O que mudou em cada segunda.">
+          {d.historico.map((h, i) => (
+            <div key={i} style={{ display: 'flex', gap: 8, padding: '6px 0', fontSize: 13, borderTop: `1px solid ${C.linha}`, flexWrap: 'wrap' }}>
+              <span style={{ minWidth: 48, color: C.su }}>{ddmm(h.semana)}</span>
+              <span style={{ flex: 1, fontWeight: 700, minWidth: 120 }}>{h.nome}</span>
+              <b style={{ color: corConv(h.conversao) }}>{fmt(h.conversao)}</b>
+              <span style={{ color: C.su }}>{h.antes} → {h.depois}</span>
+            </div>
+          ))}
+        </Cartao>
+      )}
+    </div>
+  )
+}
+
 export default function PainelLeads() {
   const mobile = useIsMobile()
   const [hoje, setHoje] = useState(null)
@@ -709,7 +832,7 @@ export default function PainelLeads() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '14px 16px', borderBottom: `1px solid ${C.linha}` }}>
           <div style={{ fontSize: 16, fontWeight: 800, marginRight: 4 }}>Relatórios</div>
           <div style={{ display: 'inline-flex', background: '#f1f5f9', borderRadius: 10, padding: 3, gap: 2, flexWrap: 'wrap' }}>
-            {[['conversao', 'Conversão'], ['qualidade', 'Qualidade dos leads'], ['vendedoras', 'Vendedoras'], ['recebidos', 'Recebidos por dia']].map(([k, t]) => (
+            {[['conversao', 'Conversão'], ['ciclo', 'Cotas e ciclo'], ['qualidade', 'Qualidade dos leads'], ['vendedoras', 'Vendedoras'], ['recebidos', 'Recebidos por dia']].map(([k, t]) => (
               <button key={k} onClick={() => setAba(k)} style={{ border: 'none', cursor: 'pointer', fontFamily: 'inherit', padding: '7px 12px', borderRadius: 8, fontWeight: 700, fontSize: 13, background: aba === k ? '#fff' : 'transparent', color: aba === k ? C.tx : C.su, boxShadow: aba === k ? '0 1px 3px rgba(15,23,42,.12)' : 'none' }}>{t}</button>
             ))}
           </div>
@@ -733,8 +856,13 @@ export default function PainelLeads() {
             <Conversao intervalo={intervalo} empresa={empresa} mobile={mobile} />
           </div>
         )}
-        {aba !== 'conversao' && !rel && <div style={{ padding: 30, textAlign: 'center', color: C.su, fontSize: 13 }}>Carregando…</div>}
-        {aba !== 'conversao' && rel && (
+        {aba === 'ciclo' && (
+          <div style={{ padding: 16 }}>
+            <CicloCotas mobile={mobile} />
+          </div>
+        )}
+        {aba !== 'conversao' && aba !== 'ciclo' && !rel && <div style={{ padding: 30, textAlign: 'center', color: C.su, fontSize: 13 }}>Carregando…</div>}
+        {aba !== 'conversao' && aba !== 'ciclo' && rel && (
           <div style={{ padding: 16, opacity: carregandoRel ? 0.5 : 1, transition: 'opacity .2s' }}>
             <div style={{ fontSize: 12.5, color: C.su, marginBottom: 12 }}>
               Leads entregues de <b style={{ color: C.tx }}>{ddmm(rel.ini)}</b> a <b style={{ color: C.tx }}>{ddmm(rel.fim)}</b> · {empresa === 'Todos' ? 'KR e RT' : empresa}{carregandoRel ? ' · atualizando…' : ''}
