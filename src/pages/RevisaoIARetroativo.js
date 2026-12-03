@@ -40,6 +40,27 @@ import BuscaTelefone from '../components/BuscaTelefone'
 // Medido: mae_board4 = 19.736 linhas / 21 idas / 14s; mae_board6 = 627ms.
 // A mae_board4 segue intacta no banco — reverter = trocar o nome aqui.
 const RPC_BOARD = 'mae_board6'
+// 03/12/2026 (Bruno): A MESA NAO SOME MAIS.
+// (1) CACHE EM MEMORIA por usuario: trocar de tela no CRM e voltar mostra a mesa na hora (e atualiza por tras).
+// (2) Carga que falha (o banco cancela consulta > 8s) NAO apaga a tela: fica a ultima versao boa + aviso.
+//     Antes a falha virava board vazio -> "Nada nesta aba" com tudo zerado (video da Egle, 03/12 11h24).
+// (3) Supervisora de TIME baixa so o time (uma chamada por pessoa, em paralelo). Medido 03/12: a mesa da operacao
+//     inteira = 4.620 linhas em 8,5s (passa do limite de 8s); Duda 0,32s + Joana 0,29s + Egle 0,11s.
+// (4) A MESA INTEIRA NAO E MAIS BAIXADA SOZINHA A CADA MINUTO. A cada 1 min (so com a aba do navegador visivel)
+//     o sistema pergunta ao banco APENAS pelos leads entregues desde a ultima carga (consulta leve) e mostra o aviso
+//     "N leads novos chegaram — Atualizar agora". A mesa inteira so e baixada ao abrir a tela, no Atualizar, depois
+//     das acoes da propria tela e quando a ultima carga falhou.
+// (5) Quem ve a operacao inteira (admin / supervisora de operacao) baixa em FATIAS por data de entrega (mesma regra,
+//     mesmos leads, so dividido): cada fatia fica bem abaixo do limite. Medido 03/12: fatia de ~800 leads = ~2s.
+const CACHE_MESA = {}   // profile.id -> { board, lista, direitos, tel, tab, aba, periodo, em, marco }
+const RECARGA_MS = 60000
+const JANELAS_DIAS = [2, 4, 7, 10, 13, 17, 21, 26]   // cortes (dias atras) das fatias da operacao inteira
+// roda os pedidos de N em N (nao manda tudo de uma vez para o banco)
+async function emLotes(itens, n, fn) {
+  const out = []
+  for (let i = 0; i < itens.length; i += n) out.push(...await Promise.all(itens.slice(i, i + n).map(fn)))
+  return out
+}
 const PAGINA_BOARD = 1000
 const MAX_PAGINAS = 25
 
@@ -473,12 +494,21 @@ export default function RevisaoIARetroativo({ setPage }) {
   const souSupOperacao = SUPERVISORAS_OPERACAO.includes(profile?.id)
   const meuTime = SUPERVISORAS_TIME[profile?.id] || null
   const vejoMaisDeUm = ehAdmin || souSupOperacao || !!meuTime
+  // 03/12/2026: como cada perfil baixa a mesa (ver o topo do arquivo)
+  const porPessoa = !!meuTime && !ehAdmin && !souSupOperacao   // supervisora de time: uma chamada por pessoa
+  const mesaInteira = vejoMaisDeUm && !porPessoa               // admin / supervisora de operacao: fatias por data
 
-  const [board, setBoard] = useState([])
-  const [carregando, setCarregando] = useState(true)
-  const [aba, setAba] = useState('hoje')
+  const cacheIni = (profile?.id && CACHE_MESA[profile.id]) || null   // 03/12/2026: o que ja estava na tela
+  const [board, setBoard] = useState(() => (cacheIni ? cacheIni.board : []))
+  const [carregando, setCarregando] = useState(() => !cacheIni)
+  const [erroCarga, setErroCarga] = useState('')                 // 03/12/2026: ultima carga falhou (a tela segue com a anterior)
+  const [cargaOkEm, setCargaOkEm] = useState(() => (cacheIni ? cacheIni.em : 0))
+  const ultimaTentativa = useRef(cacheIni ? cacheIni.em : 0)
+  const marcoNovos = useRef(cacheIni ? cacheIni.marco : null)   // 03/12/2026: desde quando procurar lead novo
+  const [novos, setNovos] = useState(0)                         // 03/12/2026: leads novos fora da tela
+  const [aba, setAba] = useState(() => (cacheIni && cacheIni.aba) || 'hoje')
   // 28/10 (Bruno): a tela abre em "Hoje". "Todo o período" continua no seletor.
-  const [periodo, setPeriodo] = useState('hoje')
+  const [periodo, setPeriodo] = useState(() => (cacheIni && cacheIni.periodo) || 'hoje')
   // 22/10 — vendedor escolhido. Começa no que ficou guardado da última visita;
   // '' (string vazia) é uma escolha válida e quer dizer "toda a operação".
   const [vendedorSel, setVendedorSel] = useState(() => {
@@ -489,7 +519,7 @@ export default function RevisaoIARetroativo({ setPage }) {
   // filtrado, então ao escolher um vendedor o board só trazia os leads dele, a
   // lista encolhia para um nome só e o seletor ficava preso nesse vendedor.
   // Agora ela é preenchida só na carga SEM filtro e não é mais sobrescrita.
-  const [listaVendedores, setListaVendedores] = useState([])
+  const [listaVendedores, setListaVendedores] = useState(() => (cacheIni ? cacheIni.lista : []))
   const [busca, setBusca] = useState('')
   const [buscaAtiva, setBuscaAtiva] = useState('')
   // 28/10 (Bruno): a mesa mostra só os últimos 30 dias (app_config
@@ -500,7 +530,7 @@ export default function RevisaoIARetroativo({ setPage }) {
   const [obs, setObs] = useState('')
   const [marcando, setMarcando] = useState(null)
   // 26/11/2026 (Bruno): tabulação obrigatória
-  const [tabMap, setTabMap] = useState({})          // lead_id -> { resultado, motivo, obs, tab_em, atual, situacao, dia }
+  const [tabMap, setTabMap] = useState(() => (cacheIni ? cacheIni.tab : {}))          // lead_id -> { resultado, motivo, obs, tab_em, atual, situacao, dia }
   const [tabResumo, setTabResumo] = useState(null)  // aviso do topo (so com a trava ligada)
   const [popTab, setPopTab] = useState(null)        // { l, tipo: 'nao_quis' | 'homem' | 'neg_vencida', motivo, obs }
   const [soPendentes, setSoPendentes] = useState(false)
@@ -565,9 +595,9 @@ export default function RevisaoIARetroativo({ setPage }) {
   // a tela mostrava só o de 2026. Agora, depois do board, UMA chamada à RPC
   // gerid_direitos_dos_leads traz os leads com 2+ filhos; os outros ficam como
   // estão. Mapa lead_id -> [direitos]. Vazio = tela igual à de antes.
-  const [direitosExtra, setDireitosExtra] = useState({})
+  const [direitosExtra, setDireitosExtra] = useState(() => (cacheIni ? cacheIni.direitos : {}))
   // 29/10/2026 (Bruno) — telefone certo pela Assertiva (edge function assertiva-telefone)
-  const [telNovo, setTelNovo] = useState({})              // lead_id -> telefone escolhido
+  const [telNovo, setTelNovo] = useState(() => (cacheIni ? cacheIni.tel : {}))              // lead_id -> telefone escolhido
   const [busTel, setBusTel] = useState(null)              // { l, msg, st, telefones, erro, de_cache }
   const [usandoTel, setUsandoTel] = useState('')
   const [telManual, setTelManual] = useState('')          // "Achei por outro meio": numero digitado
@@ -603,33 +633,64 @@ export default function RevisaoIARetroativo({ setPage }) {
     // seletor sumia assim que a tela lembrava a escolha anterior (bug que o
     // Bruno pegou em 22/10). Baixando tudo, a lista está sempre completa e
     // trocar de vendedor não vai mais ao servidor.
-    const p_agente = vejoMaisDeUm ? null : profile.id
+    // 03/12/2026 (Bruno): a mesa da operacao inteira passou do limite de 8s do banco. Agora:
+    // vendedora = 1 pedido (a mesa dela); supervisora de TIME = 1 por pessoa do time;
+    // operacao inteira = 1 por fatia de data de entrega (JANELAS_DIAS). Os pedidos vao de 3 em 3.
+    const inicio = Date.now()
+    ultimaTentativa.current = inicio
+    let pedidos
+    if (porPessoa) pedidos = meuTime.map(a => ({ p_agente: a, de: null, ate: null }))
+    else if (!mesaInteira) pedidos = [{ p_agente: profile.id, de: null, ate: null }]
+    else {
+      const corte = JANELAS_DIAS.map(d => new Date(inicio - d * 86400000).toISOString())
+      pedidos = corte.map((c, i) => ({ p_agente: null, de: c, ate: i ? corte[i - 1] : null }))
+      pedidos.push({ p_agente: null, de: null, ate: corte[corte.length - 1] })
+    }
 
     // 30/10 (Bruno) — a mesa inteira passou de 2 mil linhas (3 paginas de 1.000) e cada pagina roda a funcao
     // inteira de novo no banco. Agora: 1a pagina; se veio cheia, as seguintes em PARALELO (de 3 em 3).
-    const pedir = (p) => supabase.rpc(RPC_BOARD, {
-      p_agente,
-      p_entrada_de: null, p_entrada_ate: null,
-      p_ativ_de: null, p_ativ_ate: null,
-      p_entrega_de: null, p_entrega_ate: null,
-    }).range(p * PAGINA_BOARD, p * PAGINA_BOARD + PAGINA_BOARD - 1)
-    let todos = []
-    const r0 = await pedir(0)
-    if (!r0.error && Array.isArray(r0.data)) {
-      todos = r0.data
+    // 03/12/2026: qualquer pagina com erro = carga falhou (antes aceitava a mesa pela metade ou vazia).
+    const baixar = async (pd) => {
+      const pedir = (p) => supabase.rpc(RPC_BOARD, {
+        p_agente: pd.p_agente,
+        p_entrada_de: null, p_entrada_ate: null,
+        p_ativ_de: null, p_ativ_ate: null,
+        p_entrega_de: pd.de, p_entrega_ate: pd.ate,
+      }).range(p * PAGINA_BOARD, p * PAGINA_BOARD + PAGINA_BOARD - 1)
+      const r0 = await pedir(0)
+      if (r0.error || !Array.isArray(r0.data)) return { erro: r0.error?.message || 'sem resposta' }
+      let linhas = r0.data
       let fim = r0.data.length < PAGINA_BOARD
       for (let p = 1; !fim && p < MAX_PAGINAS; p += 3) {
         const lote = [p, p + 1, p + 2].filter(x => x < MAX_PAGINAS)
         const rs = await Promise.all(lote.map(pedir))
         for (const r of rs) {
-          if (r.error || !Array.isArray(r.data) || !r.data.length) { fim = true; break }
-          todos = todos.concat(r.data)
+          if (r.error || !Array.isArray(r.data)) return { erro: r.error?.message || 'sem resposta' }
+          if (!r.data.length) { fim = true; break }
+          linhas = linhas.concat(r.data)
           if (r.data.length < PAGINA_BOARD) { fim = true; break }
         }
       }
+      return { linhas }
     }
+    let partes = []
+    try { partes = await emLotes(pedidos, 3, baixar) } catch (e) { partes = [{ erro: String(e?.message || e) }] }
     // Descarta resposta atrasada (senão a lenta sobrescreve a rápida).
     if (meuReq !== reqAtual.current) return
+    const falhou = partes.find(x => x.erro)
+    if (falhou) {
+      // a tela continua com a ultima mesa boa; tenta de novo na proxima rodada (1 min) ou no botao Atualizar
+      setErroCarga(/timeout|cancel/i.test(falhou.erro) ? 'o sistema demorou para responder' : falhou.erro)
+      setCarregando(false)
+      return
+    }
+    const vistos = new Set()
+    const todos = []
+    for (const pt of partes) for (const l of pt.linhas) { if (l && !vistos.has(l.id)) { vistos.add(l.id); todos.push(l) } }
+    setErroCarga('')
+    setCargaOkEm(Date.now())
+    marcoNovos.current = new Date(inicio - 15 * 60000).toISOString()   // folga de 15 min (relogio do aparelho)
+    setNovos(0)
 
     const visiveis = (todos || []).filter(l =>
       (!minhaOp || (l.operacao || 'kr') === minhaOp) &&
@@ -678,9 +739,49 @@ export default function RevisaoIARetroativo({ setPage }) {
     } catch (_) { /* sem tabulação na tela */ }
     // vendedorSel NÃO entra aqui: trocar de vendedor é filtro de tela, não
     // recarregamento. Se entrar, cada troca vira uma ida ao servidor de novo.
-  }, [profile?.id, vejoMaisDeUm, minhaOp, meuTime])
+  }, [profile?.id, minhaOp, meuTime, porPessoa, mesaInteira])
 
-  useEffect(() => { carregar() }, [carregar])
+  // 03/12/2026: chegou lead novo desde a ultima carga? Consulta leve (so os entregues depois do marco).
+  // Nao mexe na tela: so acende o aviso para a pessoa clicar em Atualizar. Se falhar, fica quieto e tenta no proximo minuto.
+  const boardRef = useRef(board)
+  boardRef.current = board
+  const checarNovos = useCallback(async () => {
+    if (!profile?.id || !marcoNovos.current) return
+    ultimaTentativa.current = Date.now()
+    const quem = porPessoa ? meuTime : [mesaInteira ? null : profile.id]
+    let rs = []
+    try {
+      rs = await Promise.all(quem.map(a => supabase.rpc(RPC_BOARD, {
+        p_agente: a,
+        p_entrada_de: null, p_entrada_ate: null,
+        p_ativ_de: null, p_ativ_ate: null,
+        p_entrega_de: marcoNovos.current, p_entrega_ate: null,
+      }).range(0, PAGINA_BOARD - 1)))
+    } catch (_) { return }
+    if (rs.some(r => r.error || !Array.isArray(r.data))) return
+    const naTela = new Set(boardRef.current.map(l => l.id))
+    const ids = new Set()
+    rs.forEach(r => r.data.forEach(l => {
+      if (l && !naTela.has(l.id) &&
+        (!minhaOp || (l.operacao || 'kr') === minhaOp) &&
+        (!meuTime || meuTime.includes(l.bf_agente_id))) ids.add(l.id)
+    }))
+    setNovos(ids.size)
+  }, [profile?.id, minhaOp, meuTime, porPessoa, mesaInteira])
+
+  // 03/12/2026: voltou para a tela com a mesa ainda fresca (menos de 1 min) -> nao baixa de novo agora
+  const primeiraCarga = useRef(true)
+  useEffect(() => {
+    const fresca = primeiraCarga.current && cacheIni && Date.now() - (cacheIni.em || 0) < RECARGA_MS
+    primeiraCarga.current = false
+    if (!fresca) carregar()
+    // eslint-disable-next-line
+  }, [carregar])
+  // 03/12/2026: o que esta na tela fica guardado para a proxima vez que a mesa abrir (troca de tela no CRM)
+  useEffect(() => {
+    if (!profile?.id || !cargaOkEm) return
+    CACHE_MESA[profile.id] = { board, lista: listaVendedores, direitos: direitosExtra, tel: telNovo, tab: tabMap, aba, periodo, em: cargaOkEm, marco: marcoNovos.current }
+  }, [profile?.id, board, listaVendedores, direitosExtra, telNovo, tabMap, aba, periodo, cargaOkEm])
 
   // ===== 26/11/2026 (Bruno) — TABULAÇÃO OBRIGATÓRIA =====
   // De quem é a mesa que está na tela: a vendedora vê a dela; supervisão vê a da vendedora escolhida.
@@ -761,9 +862,19 @@ export default function RevisaoIARetroativo({ setPage }) {
     return () => { vivo = false }
   }, [buscaAtiva, board, profile?.id, vejoMaisDeUm, minhaOp, meuTime])
   useEffect(() => {
-    const t = setInterval(carregar, 60000)   // sem Chatwoot, sem polling de conversa
-    return () => clearInterval(t)
-  }, [carregar])
+    // 03/12/2026: a cada 1 min, so com a aba do navegador visivel (sem Chatwoot, sem polling de conversa):
+    // se a ultima carga falhou, tenta a carga de novo; senao so confere se chegou lead novo (aviso + Atualizar).
+    // Ao voltar para a aba (WhatsApp, outra janela), faz o mesmo se ja passou 1 min.
+    const rodada = () => {
+      if (document.hidden) return
+      if (erroCarga || !marcoNovos.current) carregar()
+      else checarNovos()
+    }
+    const t = setInterval(rodada, RECARGA_MS)
+    const voltou = () => { if (!document.hidden && Date.now() - ultimaTentativa.current >= RECARGA_MS) rodada() }
+    document.addEventListener('visibilitychange', voltou)
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', voltou) }
+  }, [carregar, checarNovos, erroCarga])
 
   // ===== QUEM É A MESA =====
   // 19/10 — o CADASTRO decide primeiro, antes da coluna do board: se existe
@@ -1096,6 +1207,9 @@ export default function RevisaoIARetroativo({ setPage }) {
           <button style={s.btnGhost} onClick={carregar} disabled={carregando}>
             {carregando ? '⏳ Atualizando…' : '🔄 Atualizar'}
           </button>
+          {cargaOkEm > 0 && !carregando && (
+            <span style={{ fontSize: 11.5, color: cores.suave }}>atualizada às {new Date(cargaOkEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>
+          )}
           {vejoMaisDeUm && listaVendedores.length > 0 && (
             <select style={s.select} value={vendedorSel ?? ''} onChange={e => escolherVendedor(e.target.value)}>
               <option value="">👥 Toda a operação</option>
@@ -1200,6 +1314,17 @@ export default function RevisaoIARetroativo({ setPage }) {
         </div>
       )}
 
+      {/* 03/12/2026: chegou lead novo desde a ultima carga — a pessoa decide quando atualizar */}
+      {novos > 0 && (
+        <div style={{ ...s.alerta, background: `${cores.azul}10`, border: `1px solid ${cores.azul}55`, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span style={{ flex: '1 1 260px' }}>
+            🔔 <b style={{ color: cores.azul }}>{novos === 1 ? '1 lead novo chegou' : `${novos} leads novos chegaram`}</b>
+            {vejoMaisDeUm ? ' na mesa' : ' na sua mesa'}. Clique em Atualizar para ver.
+          </span>
+          <button style={s.btnAcao(cores.azul)} onClick={carregar} disabled={carregando}>{carregando ? 'Atualizando…' : '🔄 Atualizar agora'}</button>
+        </div>
+      )}
+
       {/* ===== ABAS ===== */}
       <div style={s.abas}>
         {ABAS.map(([k, rot]) => (
@@ -1222,9 +1347,22 @@ export default function RevisaoIARetroativo({ setPage }) {
         </div>
       )}
 
+      {/* 03/12/2026: a ultima atualizacao falhou — a tela segue com a versao anterior */}
+      {erroCarga && board.length > 0 && (
+        <div style={{ margin: '0 0 12px', padding: '9px 12px', borderRadius: 10, fontSize: 12.5, color: '#92400e', background: 'rgba(245,158,11,.10)', border: '1px solid rgba(180,83,9,.25)' }}>
+          ⚠️ Não consegui atualizar a mesa agora ({erroCarga}). Você está vendo a versão das {new Date(cargaOkEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} — tento de novo em 1 minuto.
+        </div>
+      )}
+
       {/* ===== LISTA ===== */}
       {carregando && lista.length === 0 ? (
         <div style={s.vazio}><div style={{ fontSize: 15, color: cores.suave }}>Carregando a mesa…</div></div>
+      ) : erroCarga && board.length === 0 ? (
+        <div style={s.vazio}>
+          <div style={{ fontSize: 15, fontWeight: 700, color: cores.texto, marginBottom: 6 }}>Não consegui carregar a mesa agora ({erroCarga}).</div>
+          <div style={{ fontSize: 13, color: cores.suave, marginBottom: 10 }}>Os seus leads continuam salvos. Tento de novo sozinho em 1 minuto.</div>
+          <button style={s.btn} onClick={carregar}>Tentar de novo</button>
+        </div>
       ) : lista.length === 0 ? (
         <div style={s.vazio}>
           <div style={{ fontSize: 38, marginBottom: 10 }}>{buscaAtiva ? '🔎' : '✅'}</div>
