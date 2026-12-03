@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/AuthContext'
 import UploadDocumento from '../components/UploadDocumento'
+import { SeloRascunho } from '../components/ValidacaoVendaIA'
 
 const STATUS_INFO = {
   aguardando_emissao:      { label: 'Aguardando emissão', cor: '#b45309', bg: 'rgba(251,191,36,.12)', icon: '⏳' },
@@ -103,7 +104,12 @@ const IDS_DANI_RT = {
   ],
 }
 
-export default function MeusClientes() {
+// 02/12/2026 (Bruno): RASCUNHOS de digitacao (tabela cliente_rascunho, via rascunho_listar). Aparecem os que a
+// pessoa salvou por ultimo e os dos leads que estao com ela. Somem depois de 15 dias sem ninguem mexer.
+const cpfMascarado = (d) => (String(d || '').length === 11 ? `***.${d.slice(3, 6)}.${d.slice(6, 9)}-**` : '')
+const venceEm = (iso) => new Date(new Date(iso).getTime() + 15 * 86400000).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' })
+
+export default function MeusClientes({ onAbrirNovo }) {
   const { profile } = useAuth()
   const [clientes, setClientes] = useState([])
   const [loading, setLoading] = useState(true)
@@ -137,6 +143,24 @@ export default function MeusClientes() {
   }, [profile])
 
   useEffect(() => { fetchClientes() }, [fetchClientes])
+
+  const [rascunhos, setRascunhos] = useState([])
+  const fetchRascunhos = useCallback(async () => {
+    try {
+      const { data, error } = await supabase.rpc('rascunho_listar')
+      if (!error) setRascunhos(Array.isArray(data) ? data : [])
+    } catch (_) { /* sem a lista de rascunhos, a pagina segue normal */ }
+  }, [])
+  useEffect(() => { fetchRascunhos() }, [fetchRascunhos])
+  function continuarRascunho(r) {
+    try { window.localStorage.setItem('kr_abrir_rascunho', JSON.stringify({ cpf: r.cpf, em: Date.now() })) } catch (_) {}
+    if (onAbrirNovo) onAbrirNovo()
+  }
+  async function descartarRascunhoLista(r) {
+    if (!window.confirm(`Descartar o rascunho de ${r.nome || 'CPF ' + cpfMascarado(r.cpf)}? Os dados digitados deixam de aparecer.`)) return
+    try { await supabase.rpc('rascunho_fechar', { p_cpf: r.cpf, p_status: 'descartado' }) } catch (_) {}
+    fetchRascunhos()
+  }
   useEffect(() => {
     const id = setInterval(fetchClientes, 30000)
     return () => clearInterval(id)
@@ -301,10 +325,40 @@ export default function MeusClientes() {
           </div>
           <div style={{ fontSize: 13, color: '#5b6b84' }}>{clientes.length} cliente{clientes.length !== 1 ? 's' : ''} cadastrado{clientes.length !== 1 ? 's' : ''}</div>
         </div>
-        <button onClick={fetchClientes} style={{ padding: '8px 14px', fontSize: 13, background: '#ffffff', border: '0.5px solid rgba(15,23,42,0.11)', borderRadius: 8, cursor: 'pointer', color: '#5b6b84' }}>
+        <button onClick={() => { fetchClientes(); fetchRascunhos() }} style={{ padding: '8px 14px', fontSize: 13, background: '#ffffff', border: '0.5px solid rgba(15,23,42,0.11)', borderRadius: 8, cursor: 'pointer', color: '#5b6b84' }}>
           ↻ Atualizar
         </button>
       </div>
+
+      {/* 02/12/2026 (Bruno): rascunhos de digitacao */}
+      {rascunhos.length > 0 && (
+        <div style={{ background: '#ffffff', border: '1.5px solid rgba(29,78,216,.2)', borderRadius: 14, padding: 14, marginBottom: 16 }}>
+          <div style={{ fontSize: 15, fontWeight: 700, color: '#0f172a' }}>📝 Rascunhos em andamento ({rascunhos.length})</div>
+          <div style={{ fontSize: 12.5, color: '#5b6b84', marginBottom: 4 }}>Cadastros que ainda não foram enviados. Clique em Continuar para terminar de onde parou.</div>
+          {rascunhos.map(r => (
+            <div key={r.id} style={{ background: '#ffffff', border: '0.5px solid rgba(15,23,42,0.1)', borderRadius: 12, padding: 12, marginTop: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                <b style={{ fontSize: 14 }}>{r.nome || 'Sem nome ainda'}</b>
+                <span style={{ fontSize: 12, color: '#5b6b84' }}>{tempoRelativo(r.em)}</span>
+              </div>
+              <div style={{ fontSize: 12.5, color: '#5b6b84', marginTop: 2 }}>
+                CPF {cpfMascarado(r.cpf)}{r.produto ? ` · ${r.produto}` : ''} · salvo por {r.eh_meu ? 'você' : (r.por || 'outra pessoa')}
+                {r.via_lead && <i> (o lead agora está com você)</i>}
+                {' · '}fica guardado até {venceEm(r.em)}
+              </div>
+              {r.validacao && <div style={{ marginTop: 6 }}><SeloRascunho v={r.validacao} /></div>}
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+                {onAbrirNovo && (
+                  <button onClick={() => continuarRascunho(r)}
+                    style={{ padding: '7px 14px', background: '#132A3E', color: '#ffffff', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>Continuar</button>
+                )}
+                <button onClick={() => descartarRascunhoLista(r)}
+                  style={{ padding: '7px 14px', background: '#ffffff', color: '#b91c1c', border: '1px solid rgba(185,28,28,.35)', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>Descartar</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Alerta de devoluções */}
       {devolvidos.length > 0 && (
