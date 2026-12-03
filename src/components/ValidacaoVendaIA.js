@@ -89,6 +89,23 @@ const arquivosRepetidos = (res) => (Array.isArray(res?.motivos) ? res.motivos : 
 const primeiraFrase = (t) => { const s = String(t || '').trim(); const i = s.search(/[.!?](\s|$)/); const f = i > 0 ? s.slice(0, i + 1) : s; return f.length > 170 ? f.slice(0, 167) + '…' : f; };
 const fmtDia = (iso) => { const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : (iso || ''); };
 
+// 03/12/2026 (Bruno): CERTIDAO DE OUTRO FILHO (a cliente mandou a do irmao). A I.A ja dizia isso na observacao,
+// mas o cartao so mostrava "Foto ou PDF da certidao inteira" e o vendedor nao entendia o que estava errado.
+// Agora o cartao mostra o porque da I.A (vale para qualquer documento) e, na certidao, a data do filho certo.
+export const certidaoOutroFilho = (d, dnBebe) => {
+  if (!d || d.confere !== false || slotDoCampo(d.campo) !== 'certidao') return null;
+  const dn = fmtDia(dnBebe);
+  const m = String(d.identificado_como || '').match(/nascid[oa]\s+(?:em\s+)?(\d{2}\/\d{2}\/\d{4})/i);   // so a data de NASCIMENTO (nao a do registro)
+  const nasc = m ? m[1] : null;
+  const txt = `${d.observacao || ''} ${d.identificado_como || ''}`;
+  // a I.A tem que DIZER que e outra crianca E a data de nascimento tem que ser outra (se so a data difere,
+  // pode ser a ficha que esta errada — ai vale o "O que esta errado" escrito pela I.A)
+  const diz = /(filh[oa]|crian[çc]a)\s+(errad|diferente)|outr[oa]\s+(filh|crian|beb)|\birm[ãa]|n[ãa]o\s+(?:[ée]\s+)?d?[oa]\s+(filh|crian|beb)\S*\s+(dest|da\s+ficha)|filh[oa]\s+desta\s+venda\s+[ée]\s/i.test(txt)
+    && !/n[ãa]o\s+[ée]\s+d[oa]\s+(filh[oa]|crian[çc]a)\s+errad/i.test(txt);
+  const difere = !!(dn && nasc && nasc !== dn);
+  return diz && difere ? { dn, nascAnexado: nasc } : null;
+};
+
 export const NIVEL = {
   ok:         { cor: '#15803d', fundo: '#ECFDF3', selo: 'Pode cadastrar' },
   voce:       { cor: '#1d4ed8', fundo: '#EFF4FF', selo: 'Você resolve agora' },
@@ -168,8 +185,11 @@ export function CartaoResultado({ res, empresa, dnBebe, perfilNome, onIr }) {
   const n = NIVEL[c.nivel];
   const docs = docsDaIA(res);
   const alertas = Array.isArray(res?.analise?.alertas_advogada) ? res.analise.alertas_advogada : [];
-  const copiar = async (slot) => {
-    const txt = `Oi! Tudo bem? 😊 Pra seguir com o seu pedido, preciso que você me mande ${PEDIR_CLIENTE[slot] || 'o documento certo'}. Assim que chegar, já dou andamento! 💛`;
+  const copiar = async (slot, d) => {
+    const of = certidaoOutroFilho(d, dnBebe);
+    const txt = of
+      ? `Oi! Tudo bem? 😊\n\nA certidão que você me mandou não é a do bebê deste pedido${of.nascAnexado ? ` (é de uma criança nascida em ${of.nascAnexado})` : ''}.\n\nPra seguir com o seu pedido, preciso da certidão de nascimento ${of.dn ? `do bebê que nasceu em ${of.dn}` : 'do bebê deste pedido'} — foto ou PDF da certidão inteira.\n\nAssim que chegar, já dou andamento! 💛`
+      : `Oi! Tudo bem? 😊\n\nPra seguir com o seu pedido, preciso que você me mande ${PEDIR_CLIENTE[slot] || 'o documento certo'}.\n\nAssim que chegar, já dou andamento! 💛`;
     try { await navigator.clipboard.writeText(txt); setCopiado(slot); setTimeout(() => setCopiado(''), 2500); } catch (_e) { window.prompt('Copie a mensagem:', txt); }
   };
   const btnP = { background: C.navy, color: '#fff', border: 'none', borderRadius: 8, padding: '7px 12px', fontWeight: 700, cursor: 'pointer', fontSize: 13, fontFamily: 'inherit' };
@@ -195,16 +215,24 @@ export function CartaoResultado({ res, empresa, dnBebe, perfilNome, onIr }) {
       {(c.trocar || []).map((d, i) => {
         const info = (d.slot && DOC[d.slot]) || { t: limpaCampo(d.campo), d: '' };
         const ilegivel = d.legivel === false && d.confere !== false;
+        const of = certidaoOutroFilho(d, dnBebe);
+        const porque = String(d.observacao || '').trim();
+        const rot = (cor) => ({ color: cor, fontWeight: 800, fontSize: 12.5 });
+        const txt = { marginTop: 2, overflowWrap: 'anywhere' };
         return (
           <div key={i} style={{ background: C.paper, borderRadius: 10, padding: 12, marginTop: 10 }}>
             <div style={{ fontWeight: 800 }}>📄 {info.t}</div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 10px', marginTop: 6, fontSize: 13 }}>
-              <span style={{ color: '#b42318', fontWeight: 700 }}>Você anexou:</span><span>{ilegivel ? 'um arquivo difícil de ler' : (d.identificado_como || 'outro documento')}</span>
-              <span style={{ color: '#15803d', fontWeight: 700 }}>O certo é:</span><span>{ilegivel ? 'o mesmo documento, em foto ou PDF nítido e inteiro' : (info.d || info.t)}</span>
+            {/* 03/12/2026 (Bruno): uma informacao por linha, para o vendedor ler sem esforco */}
+            <div style={{ display: 'grid', gap: 8, marginTop: 8, fontSize: 13.5, lineHeight: 1.45 }}>
+              <div><div style={rot('#b42318')}>Você anexou:</div><div style={txt}>{ilegivel ? 'um arquivo difícil de ler' : (d.identificado_como || 'outro documento')}</div></div>
+              {porque && <div><div style={rot('#b45309')}>O que está errado:</div><div style={txt}>{porque}</div></div>}
+              <div><div style={rot('#15803d')}>O certo é:</div><div style={txt}>{ilegivel ? 'o mesmo documento, em foto ou PDF nítido e inteiro'
+                : of ? <>a certidão {of.dn ? <>do filho nascido em <b>{of.dn}</b> (o da ficha)</> : 'do filho deste pedido'} — foto ou PDF da certidão inteira. Peça essa certidão para a cliente.</>
+                : (info.d || info.t)}</div></div>
             </div>
             <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
               {d.slot && onIr && <button type="button" style={btnP} onClick={() => onIr('slot', d.slot)}>Trocar este arquivo</button>}
-              {d.slot && <button type="button" style={btnS} onClick={() => copiar(d.slot)}>{copiado === d.slot ? '✓ Mensagem copiada' : '💬 Copiar mensagem para a cliente'}</button>}
+              {d.slot && <button type="button" style={btnS} onClick={() => copiar(d.slot, d)}>{copiado === d.slot ? '✓ Mensagem copiada' : '💬 Copiar mensagem para a cliente'}</button>}
             </div>
           </div>);
       })}
@@ -380,7 +408,9 @@ export default function ValidacaoVendaIA({ supabase, cpf, ficha = {}, clienteId,
             <div key={s} id={'iaslot-' + k} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); subir(k, e.dataTransfer.files); }}
               style={{ border: `1.5px ${marcados[k] ? 'solid' : 'dashed'} ${marcados[k] ? C.bad : lista.some((x) => x.url) ? C.ok : C.line}`, borderRadius: 10, padding: 10, marginBottom: 8, background: marcados[k] ? C.badBg : C.paper }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                <div><b>{info.t}</b>{marcados[k] && <span style={{ marginLeft: 8, color: C.bad, fontWeight: 800, fontSize: 12 }}>⚠️ troque este arquivo</span>}<div style={{ color: C.muted, fontSize: 12 }}>{info.d}</div></div>
+                <div><b>{info.t}</b>{marcados[k] && <span style={{ marginLeft: 8, color: C.bad, fontWeight: 800, fontSize: 12 }}>⚠️ troque este arquivo</span>}<div style={{ color: C.muted, fontSize: 12 }}>{info.d}</div>
+                  {/* 03/12/2026 (Bruno): evita anexar a certidao de outro filho */}
+                  {s === 'certidao' && ficha?.data_nascimento_bebe && <div style={{ color: C.warn, fontSize: 12, fontWeight: 700, marginTop: 2 }}>Só a certidão do filho nascido em {fmtDia(ficha.data_nascimento_bebe)}. Confira a data antes de anexar.</div>}</div>
                 <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                   {s === 'ctps|cnis' && (
                     <select value={altEscolha} onChange={(e) => setAltEscolha(e.target.value)} style={{ padding: 4, borderRadius: 6 }}>
