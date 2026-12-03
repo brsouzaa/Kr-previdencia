@@ -96,14 +96,14 @@ const SUPERVISORAS_OPERACAO = [
 // Supervisora NÃO recebe lead: olha o time. Entra na própria lista porque pode
 // ter lead antigo na mão.
 const SUPERVISORAS_TIME = {
-  '0a5958b9-d43b-4bac-a01d-af60247dd721': [ // Agatha Barreto — time 12 meses
-    '9fbda3fe-22aa-4179-b1a7-005e99660c8d', // Duda
+  // 03/12/2026 (Bruno): Agatha ve exatamente o time dela (call center). Maryana (Jose), Leandro (Leandro) e Duda (Egle)
+  // sairam: sao de outros times. O banco (retroativo_supervisiona) libera a tabulacao para os mesmos.
+  '0a5958b9-d43b-4bac-a01d-af60247dd721': [ // Agatha Barreto — call center
+    '4a1db9e1-0b10-48bc-85d6-23b728b9fd4f', // Bianca
     'bb85a0f3-2d79-499e-8b19-6219bd0cef56', // Gislaine
-    '4a1db9e1-0b10-48bc-85d6-23b728b9fd4f', // Luciane
     'a1d7dbfb-bc0d-46a3-b523-bfdc15aac0c9', // Leticia
-    'be98f268-314f-4114-acc3-7bb9ce7635fd', // Maryana Kodos
+    'a3e94f8b-7e64-479b-9d72-1414afb83d1c', // Nadia (nadiacajado)
     '4bf01e58-2d1e-417a-878b-786094f1ad01', // Fernanda (femalves)
-    '84461a51-1aff-4c54-839b-e10a12f5ae5b', // Leandro Souza — 27/10
     '0a5958b9-d43b-4bac-a01d-af60247dd721', // a própria Agatha
   ],
   // 16/11/2026 (Bruno): Egle ve os leads da Duda e da Joana (seletor: cada uma ou as duas)
