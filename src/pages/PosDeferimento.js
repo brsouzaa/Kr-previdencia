@@ -1,7 +1,8 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/AuthContext'
-import { cores, sombras } from '../lib/tema'
+import { cores, sombras, fonte } from '../lib/tema'
 import {
   Chip, hexA, estiloBotao as btn, estiloCard as card, fmtCpf, fmtTel, fmtData, fmtDataHora,
   diaBR, hojeISO, diasDesde, iniciais, useIsMobile, useToast, copiarTexto, abrirArquivo, enviarArquivo, soDig,
@@ -554,16 +555,29 @@ const ACOES_POR_ETAPA_PD = {
   cancelado: ['voltar', 'observacao'],
 }
 
-// soltar o card numa coluna = qual formulario abrir
+// soltar o card numa coluna = qual formulario abrir -> [acao, valores iniciais, aviso]
+// 03/12/2026 (Bruno): arrastar para QUALQUER etapa. Acabou o "esse movimento nao existe": se a etapa escolhida
+// pula um passo obrigatorio, abre o formulario do passo que falta (o aviso aparece no topo do formulario).
+// As regras do banco (posdef_acao) continuam as mesmas: so nao da para "desfazer" a conta ou a orientacao ja feitas.
+const PASSO_FALTA = {
+  avisar_cliente: 'Antes falta avisar a cliente e lançar a carta de concessão.',
+  carta: 'Antes falta lançar a carta de concessão.',
+  extrato: 'Antes falta a data do pagamento (extrato).',
+  orientar_prev: 'Antes falta a Orientação PrevSempre.',
+  conta_aberta: 'Antes falta a etapa “Abrir conta no banco” (se o banco recusou, feche e use “Banco recusou” no card).',
+}
 function acaoDoDropPD(c, col) {
   const e = c.etapa
+  const pula = (a) => [a, null, PASSO_FALTA[a]]
   if (col === 'atrasado') return ['__auto']
   if (col === 'carta') return e === 'deferido' ? ['avisar_cliente'] : ['voltar', { etapa: 'carta' }]
   if (col === 'extrato') return e === 'deferido' ? ['avisar_cliente'] : e === 'carta' ? ['carta'] : ['voltar', { etapa: 'extrato' }]
-  if (col === 'orientacao_prev') return e === 'deferido' ? ['avisar_cliente'] : e === 'carta' ? ['carta'] : [null]
-  if (e === 'orientacao_prev') return col === 'prevsempre' ? ['orientar_prev'] : col === 'baixado' ? [null] : ['voltar', { etapa: col }]
-  if (col === 'conta_banco') return e === 'deferido' ? ['avisar_cliente'] : e === 'carta' ? ['carta'] : [null]   // 19/11
-  if (e === 'conta_banco') return col === 'baixado' ? [null] : ['conta_aberta']   // 19/11: so sai resolvendo a conta
+  if (col === 'orientacao_prev') return e === 'deferido' ? ['avisar_cliente'] : e === 'carta' ? ['carta']
+    : ['__msg', null, c.prevsempre ? 'Esse caso já passou da Orientação PrevSempre.' : 'A Orientação PrevSempre é só para quem recebe no Banco Mercantil.']
+  if (e === 'orientacao_prev') return col === 'prevsempre' ? ['orientar_prev'] : col === 'baixado' ? pula('orientar_prev') : ['voltar', { etapa: col }]
+  if (col === 'conta_banco') return e === 'deferido' ? ['avisar_cliente'] : e === 'carta' ? ['carta']   // 19/11
+    : ['__msg', null, c.prevsempre ? 'Banco Mercantil não passa por “Abrir conta”: vai pela PrevSempre.' : c.conta_status ? 'A conta no banco desse caso já foi registrada.' : 'Esse caso não tem a etapa “Abrir conta no banco”.']
+  if (e === 'conta_banco') return col === 'deferido' ? ['voltar', { etapa: 'deferido' }] : pula('conta_aberta')   // 19/11: so segue resolvendo a conta
   if (col === 'prevsempre' || col === 'aguardando_pagamento') {
     if (e === 'deferido') return ['avisar_cliente']
     if (e === 'carta') return ['carta']
@@ -571,9 +585,11 @@ function acaoDoDropPD(c, col) {
     if (e === 'prevsempre' && col === 'aguardando_pagamento') return ['prevsempre']
     return ['voltar', { etapa: col }]
   }
-  if (col === 'baixado') return ESPERANDO.includes(e) ? ['cliente_pagou'] : [null]
+  if (col === 'baixado') return ESPERANDO.includes(e) ? ['cliente_pagou']
+    : e === 'deferido' ? pula('avisar_cliente') : e === 'carta' ? pula('carta') : e === 'extrato' ? pula('extrato')
+    : ['__msg', null, 'Caso cancelado: volte ele para uma etapa antes de dar a baixa.']
   if (col === 'deferido') return ['voltar', { etapa: 'deferido' }]
-  return [null]
+  return ['__msg', null, 'Abra o card e use os botões.']
 }
 
 // o que esta agendado para cada caso (Pipedrive: "atividades")
@@ -721,7 +737,7 @@ function ModalGuia({ caso, podeAgir, onClose, onMarcou }) {
 }
 
 // ---------------------------------------------------------------- modal de acao
-function ModalPD({ caso, acao, inicial, onClose, onFeito }) {
+function ModalPD({ caso, acao, inicial, aviso, onClose, onFeito }) {
   const cfg = ACOES_PD[acao]
   const isMobile = useIsMobile()
   const [toast, mostrar] = useToast()
@@ -889,6 +905,7 @@ NÃO somente se: não for print de WhatsApp, não aparecer nada sobre PrevSempre
           <button onClick={onClose} aria-label="Fechar" style={{ border: 'none', background: 'transparent', fontSize: 20, cursor: 'pointer', color: cores.suave }}>✕</button>
         </div>
         <div style={{ padding: 20, display: 'grid', gap: 14 }}>
+          {aviso && <div style={{ borderRadius: 12, padding: '10px 14px', background: hexA('#2563eb', 0.07), border: `1.5px solid ${hexA('#2563eb', 0.3)}`, fontSize: 13.5, fontWeight: 650, color: cores.texto, lineHeight: 1.45 }}>↪ {aviso}</div>}
           {cfg.porque && (
             <div style={{ borderRadius: 12, padding: '12px 14px', background: hexA('#b45309', 0.07), border: `1.5px solid ${hexA('#b45309', 0.3)}`, display: 'grid', gap: 8, fontSize: 13.5, color: cores.texto, lineHeight: 1.5 }}>
               <div><b style={{ color: '#b45309' }}>Por que esta etapa existe:</b> a cliente vai receber do Banco Mercantil um link para abrir a conta onde o benefício dela vai cair. Nessa abertura aparece a autorização do <b>débito automático dos honorários</b>. Se ela não for avisada antes, estranha o link, acha que é golpe ou aperta <b>“não autorizar”</b> — o processo trava, a Maithe tem que refazer tudo e o honorário fica sem desconto automático.</div>
@@ -1367,6 +1384,13 @@ function IconeClipe() {
 }
 const tipoArquivo = (u) => (/\.pdf($|\?)/i.test(String(u || '')) ? 'PDF' : 'Imagem')
 
+// 03/12/2026: o "fantasma" do card arrastado no celular fica acima do dedo, sem sair da tela
+function posFantasma(g, d) {
+  if (!g) return
+  const x = Math.max(8, Math.min(d.x - 40, window.innerWidth - g.offsetWidth - 8))
+  g.style.transform = `translate(${x}px, ${Math.max(8, d.y - 72)}px)`
+}
+
 export default function PosDeferimento() {
   const { profile } = useAuth()
   const isMobile = useIsMobile()
@@ -1459,6 +1483,122 @@ export default function PosDeferimento() {
   const [inssDe, setInssDe] = useState(null)
   const [arrastando, setArrastando] = useState(null)
   const [colHover, setColHover] = useState(null)
+  // 03/12/2026 (Bruno): funil com "Ir para" (igual ao Protocolo), arrasto do FUNDO do quadro para os lados (mouse)
+  // e arrasto do card no CELULAR (segura o dedo um instante e arrasta). Sem re-render no arrasto: mexe direto no DOM.
+  const semMouse = useMemo(() => { try { return window.matchMedia('(hover: none)').matches } catch (_) { return false } }, [])
+  const quadroEl = useRef(null)
+  const panRef = useRef(null)
+  const toqueRef = useRef(null)
+  const fantasmaRef = useRef(null)
+  const colHoverRef = useRef(null)
+  const semCliqueAte = useRef(0)
+  const soltarRef = useRef(null)
+  const colEls = useRef({})   // "Ir para": igual ao Quadro do Protocolo (ir direto pra coluna)
+  const quadroRef = useCallback((el) => {
+    if (quadroEl.current && quadroEl.current._sairToque) quadroEl.current._sairToque()
+    quadroEl.current = el
+    if (!el) return
+    // listener nativo (nao passivo) para conseguir travar a rolagem enquanto o card esta sendo arrastado no celular
+    const mover = (e) => {
+      const d = toqueRef.current
+      if (!d || !e.touches || !e.touches[0]) return
+      d.x = e.touches[0].clientX; d.y = e.touches[0].clientY
+      if (!d.ativo) {   // mexeu antes do tempo = esta rolando a tela, nao arrastando
+        if (Math.abs(d.x - d.x0) > 10 || Math.abs(d.y - d.y0) > 10) { clearTimeout(d.timer); toqueRef.current = null }
+        return
+      }
+      if (e.cancelable) e.preventDefault()
+      posFantasma(fantasmaRef.current, d)
+    }
+    el.addEventListener('touchmove', mover, { passive: false })
+    el._sairToque = () => el.removeEventListener('touchmove', mover)
+  }, [])
+  useEffect(() => () => { const d = toqueRef.current; if (d) { clearTimeout(d.timer); cancelAnimationFrame(d.raf) } }, [])
+  const colunaNoPonto = (x, y) => {
+    const el = document.elementFromPoint(x, y)
+    const k = el && el.closest ? el.closest('[data-col]')?.getAttribute('data-col') : null
+    return COLUNAS_PD.includes(k) ? k : null
+  }
+  const fimToque = () => {
+    const d = toqueRef.current
+    toqueRef.current = null
+    if (d) { clearTimeout(d.timer); cancelAnimationFrame(d.raf) }
+    if (fantasmaRef.current) fantasmaRef.current.style.display = 'none'
+    colHoverRef.current = null
+    return d
+  }
+  const tocarCard = (e, c) => {
+    if (!e.touches || e.touches.length !== 1) { cancelarToque(); return }   // dois dedos = zoom/rolagem, nao arrasto
+    const t = e.touches[0]
+    const d = { id: c.id, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, ativo: false, raf: 0 }
+    d.timer = setTimeout(() => {
+      if (toqueRef.current !== d) return
+      d.ativo = true
+      semCliqueAte.current = Date.now() + 100000
+      try { if (navigator.vibrate) navigator.vibrate(15) } catch (_) { /* ok */ }
+      const g = fantasmaRef.current
+      if (g) { g.textContent = '↔ ' + (c.nome || 'Caso'); g.style.display = 'block'; posFantasma(g, d) }
+      setArrastando(c.id)
+      const passo = () => {   // perto da borda o quadro anda sozinho; marca a coluna que esta embaixo do dedo
+        if (toqueRef.current !== d) return
+        const box = quadroEl.current
+        if (box) {
+          const r = box.getBoundingClientRect()
+          if (d.y > r.top && d.y < r.bottom) {
+            if (d.x < r.left + 44) box.scrollLeft -= 14
+            else if (d.x > r.right - 44) box.scrollLeft += 14
+          }
+        }
+        const k = colunaNoPonto(d.x, d.y)
+        if (k !== colHoverRef.current) { colHoverRef.current = k; setColHover(k) }
+        d.raf = requestAnimationFrame(passo)
+      }
+      d.raf = requestAnimationFrame(passo)
+    }, 350)
+    toqueRef.current = d
+  }
+  const soltarToque = (e) => {
+    const d = fimToque()
+    if (!d || !d.ativo) return
+    if (e.cancelable) e.preventDefault()
+    semCliqueAte.current = Date.now() + 500
+    const k = colunaNoPonto(d.x, d.y)
+    if (k && soltarRef.current) soltarRef.current(k, d.id)
+    else { setArrastando(null); setColHover(null) }
+  }
+  const cancelarToque = () => {
+    const d = fimToque()
+    if (d && d.ativo) { semCliqueAte.current = Date.now() + 500; setArrastando(null); setColHover(null) }
+  }
+  const quadroArrasto = {   // mesmo jeito das abas (04/11): so com o mouse; no celular o dedo ja rola o quadro
+    onPointerDown: (e) => {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return
+      const t = e.target
+      if (t.closest && t.closest('.kr-cartao, button, a, input, select, textarea, label')) return
+      const ne = e.nativeEvent   // clicou na barra de rolagem: deixa a barra trabalhar
+      if ((t.clientWidth && ne.offsetX > t.clientWidth) || (t.clientHeight && ne.offsetY > t.clientHeight)) return
+      panRef.current = { x: e.clientX, s: e.currentTarget.scrollLeft, moveu: false }
+    },
+    onPointerMove: (e) => {
+      const d = panRef.current
+      if (!d) return
+      const dx = e.clientX - d.x
+      if (!d.moveu && Math.abs(dx) < 5) return
+      if (!d.moveu) { d.moveu = true; try { e.currentTarget.setPointerCapture(e.pointerId) } catch (_) { /* ok */ } e.currentTarget.style.cursor = 'grabbing' }
+      e.currentTarget.scrollLeft = d.s - dx
+    },
+    onPointerUp: (e) => { e.currentTarget.style.cursor = 'grab'; setTimeout(() => { panRef.current = null }, 0) },
+    onPointerCancel: (e) => { e.currentTarget.style.cursor = 'grab'; panRef.current = null },
+    onClickCapture: (e) => { if ((panRef.current && panRef.current.moveu) || Date.now() < semCliqueAte.current) { e.preventDefault(); e.stopPropagation() } },
+    onDragOver: (e) => {   // arrastando o card com o mouse perto da borda: o quadro anda sozinho
+      if (!arrastando) return
+      const el = e.currentTarget
+      const r = el.getBoundingClientRect()
+      if (e.clientX < r.left + 70) el.scrollLeft -= 18
+      else if (e.clientX > r.right - 70) el.scrollLeft += 18
+    },
+  }
+  const irColuna = (k) => { const el = colEls.current[k]; if (el) el.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' }) }   // igual Protocolo
   const [mes, setMes] = useState(() => hojeISO().slice(0, 7))
   const [verFechados, setVerFechados] = useState(false)
   const [verResolvidas, setVerResolvidas] = useState(false)
@@ -1585,17 +1725,18 @@ export default function PosDeferimento() {
     pendAbertas: nClientes(pendsF.filter(pendAbertaAtiva)),   // 09/11: o mesmo numero do Protocolo
   }), [filtrada, pendsF, hoje, amanha, fimSemana])
 
-  const abrirAcao = (caso, acao, inicial) => setModal({ caso, acao, inicial })
-  function soltar(col) {
-    const c = (lista || []).find(x => x.id === arrastando)
+  const abrirAcao = (caso, acao, inicial, aviso) => setModal({ caso, acao, inicial, aviso })
+  function soltar(col, idArrastado) {
+    const c = (lista || []).find(x => x.id === (idArrastado || arrastando))
     setArrastando(null); setColHover(null)
     if (!c || colunaDe(c) === col) return
     if (c.pode_agir === false) { mostrar('Só o responsável atualiza este caso.', 'erro'); return }
-    const [acao, inicial] = acaoDoDropPD(c, col)
+    const [acao, inicial, aviso] = acaoDoDropPD(c, col)
     if (acao === '__auto') { mostrar('"Pagamento atrasado" é automático: entra quando passa a data do pagamento.', 'erro'); return }
-    if (acao) abrirAcao(c, acao, inicial)
-    else mostrar('Esse movimento não existe — abra o card e use os botões.', 'erro')
+    if (acao && acao !== '__msg') abrirAcao(c, acao, inicial, aviso)
+    else mostrar(aviso || 'Abra o card e use os botões.', 'erro')
   }
+  soltarRef.current = soltar
 
   // ------------------------------------------------------------ pecas
   const kpi = ({ rot, n, sub, cor, icone, onClick }) => (
@@ -1613,15 +1754,19 @@ export default function PosDeferimento() {
     const dias = diasDesde(c.etapa_desde)
     const dPag = c.data_pagamento ? -diasApos(c.data_pagamento) : null
     const pagAtivo = ESPERANDO.includes(c.etapa)
-    const arrasta = !isMobile && !soLeitura && c.pode_agir !== false
+    const arrasta = !soLeitura && c.pode_agir !== false   // 03/12: mouse arrasta como antes; no celular segura e arrasta
     const gv = c.etapa !== 'cancelado' ? guiaDaVez(c) : null
     const prog = gv ? progressoGuia(c, gv) : null
     return (
-      <div key={c.id} draggable={arrasta}
+      <div key={c.id} draggable={arrasta && !semMouse}
         onDragStart={(e) => { e.dataTransfer.setData('text/plain', c.id); e.dataTransfer.effectAllowed = 'move'; setArrastando(c.id) }}
         onDragEnd={() => { setArrastando(null); setColHover(null) }}
+        onTouchStart={arrasta ? (e) => tocarCard(e, c) : undefined}
+        onTouchEnd={arrasta ? soltarToque : undefined}
+        onTouchCancel={arrasta ? cancelarToque : undefined}
+        onContextMenu={arrasta ? (e) => { if (toqueRef.current) e.preventDefault() } : undefined}
         onClick={() => setAberto(c.id)} className="kr-cartao"
-        style={{ minWidth: 0, background: vermelho48(c) ? '#fff5f5' : '#fff', borderRadius: 14, border: `1px solid ${vermelho48(c) ? hexA(cores.perigo, 0.55) : c.prevsempre ? hexA(AZUL_PREV, 0.35) : cores.cardBorda}`, borderLeft: vermelho48(c) ? `4px solid ${cores.perigo}` : c.prevsempre ? `4px solid ${AZUL_PREV}` : `1px solid ${cores.cardBorda}`, padding: 12, boxShadow: arrastando === c.id ? sombras.cardHover : '0 1px 2px rgba(15,23,42,.05)', cursor: arrasta ? 'grab' : 'pointer', opacity: arrastando === c.id ? 0.55 : 1, transition: 'box-shadow .15s, transform .15s' }}>
+        style={{ minWidth: 0, ...(arrasta ? { WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none' } : {}),background: vermelho48(c) ? '#fff5f5' : '#fff', borderRadius: 14, border: `1px solid ${vermelho48(c) ? hexA(cores.perigo, 0.55) : c.prevsempre ? hexA(AZUL_PREV, 0.35) : cores.cardBorda}`, borderLeft: vermelho48(c) ? `4px solid ${cores.perigo}` : c.prevsempre ? `4px solid ${AZUL_PREV}` : `1px solid ${cores.cardBorda}`, padding: 12, boxShadow: arrastando === c.id ? sombras.cardHover : '0 1px 2px rgba(15,23,42,.05)', cursor: arrasta ? 'grab' : 'pointer', opacity: arrastando === c.id ? 0.55 : 1, transition: 'box-shadow .15s, transform .15s' }}>
         <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
           <div style={{ width: 34, height: 34, borderRadius: 11, background: hexA(et.cor, 0.12), color: et.cor, display: 'grid', placeItems: 'center', fontWeight: 800, fontSize: 12.5, flexShrink: 0 }}>{iniciais(c.nome)}</div>
           <div style={{ minWidth: 0, flex: 1 }}>
@@ -1750,13 +1895,48 @@ export default function PosDeferimento() {
   )
 
   // ------------------------------------------------------------ funil
+  // 10/11 (Bruno): passou 7 dias sem a data -> aparece tambem na coluna "Data do pagamento (INSS)"
+  const itensColPD = (k) => {
+    let itens = filtrada.filter(c => colunaDe(c) === k || (k === 'extrato' && colunaDe(c) !== 'extrato' && precisaData(c)))
+    if (k === 'baixado' && !verFechados) itens = itens.filter(c => diasDesde(c.baixa_em) <= 30)
+    return itens
+  }
+  // 03/12/2026 (Bruno): "Ir para" no mesmo padrao do Quadro do Protocolo INSS — atalhos no topo levam direto a cada coluna.
+  const nCancPD = filtrada.filter(c => c.etapa === 'cancelado').length
+  const atalhoQuadro = (cor) => ({ background: hexA(cor, 0.1), color: cor, border: `1px solid ${hexA(cor, 0.35)}`, borderRadius: 999,
+    padding: '4px 11px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', gap: 6, alignItems: 'center' })
   const funil = (
-    <div style={{ overflowX: 'auto', paddingBottom: 8, margin: '0 -4px' }}>
+    <>
+    {!isMobile && (
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', margin: '0 0 10px' }}>
+        <span style={{ fontSize: 12, color: cores.suave, marginRight: 2 }}>Ir para:</span>
+        {!soLeitura && COLUNAS_INSS.map(col => (
+          <button key={col.k} onClick={() => irColuna(col.k)} style={atalhoQuadro(col.cor)}>
+            {col.label} <span style={{ opacity: 0.8 }}>{inssF.filter(c => col.etapas.includes(c.etapa)).length}</span>
+          </button>
+        ))}
+        {COLUNAS_PD.map(k => {
+          const et = etapaPD(k)
+          return (
+            <button key={k} onClick={() => irColuna(k)} style={atalhoQuadro(et.cor)}>
+              {et.label} <span style={{ opacity: 0.8 }}>{itensColPD(k).length}</span>
+            </button>
+          )
+        })}
+        {nCancPD > 0 && (
+          <button onClick={() => { setVerFechados(true); setTimeout(() => colEls.current.__cancelados?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60) }}
+            style={atalhoQuadro(cores.suave)}>
+            Cancelados <span style={{ opacity: 0.8 }}>{nCancPD}</span>
+          </button>
+        )}
+      </div>
+    )}
+    <div ref={quadroRef} {...quadroArrasto} style={{ overflowX: 'auto', paddingBottom: 8, margin: '0 -4px', cursor: 'grab' }}>
       <div style={{ display: 'grid', gridAutoFlow: 'column', gridAutoColumns: isMobile ? '82vw' : 'minmax(225px, 1fr)', gap: 12, padding: '0 4px', minWidth: isMobile ? 'auto' : (COLUNAS_PD.length + (soLeitura ? 0 : 2)) * 225 }}>
         {!soLeitura && COLUNAS_INSS.map(col => {
           const itens = inssF.filter(c => col.etapas.includes(c.etapa))
           return (
-            <div key={col.k} style={{ background: hexA(col.cor, 0.04), borderRadius: 18, padding: 10, border: `1.5px dashed ${hexA(col.cor, 0.3)}`, minHeight: 420, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div key={col.k} ref={el => { colEls.current[col.k] = el }} style={{ background: hexA(col.cor, 0.04), borderRadius: 18, padding: 10, border: `1.5px dashed ${hexA(col.cor, 0.3)}`, minHeight: 420, display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 4px 2px' }}>
                 <span style={{ width: 9, height: 9, borderRadius: 999, background: col.cor, boxShadow: `0 0 0 4px ${hexA(col.cor, 0.15)}` }} />
                 <span style={{ fontSize: 13, fontWeight: 800, color: cores.texto, flex: 1 }}>{col.icone} {col.label}</span>
@@ -1789,15 +1969,13 @@ export default function PosDeferimento() {
         })}
         {COLUNAS_PD.map(k => {
           const et = etapaPD(k)
-          // 10/11 (Bruno): passou 7 dias sem a data -> aparece tambem na coluna "Data do pagamento (INSS)"
-          let itens = filtrada.filter(c => colunaDe(c) === k || (k === 'extrato' && colunaDe(c) !== 'extrato' && precisaData(c)))
-          if (k === 'baixado' && !verFechados) itens = itens.filter(c => diasDesde(c.baixa_em) <= 30)
+          let itens = itensColPD(k)   // 10/11: inclui quem passou 7 dias sem a data (veja itensColPD)
           itens = itens.sort((a, b) => (['aguardando_pagamento', 'prevsempre', 'atrasado'].includes(k))
             ? String(a.data_pagamento || '9').localeCompare(String(b.data_pagamento || '9'))
             : new Date(b.ultima_movimentacao_em) - new Date(a.ultima_movimentacao_em))
           const alvo = arrastando && colHover === k
           return (
-            <div key={k}
+            <div key={k} ref={el => { colEls.current[k] = el }} data-col={k}
               onDragOver={e => { if (arrastando) { e.preventDefault(); setColHover(k) } }}
               onDragLeave={() => setColHover(h => (h === k ? null : h))}
               onDrop={e => { e.preventDefault(); soltar(k) }}
@@ -1816,16 +1994,21 @@ export default function PosDeferimento() {
           )
         })}
       </div>
-      {!isMobile && !soLeitura && <div style={{ fontSize: 12, color: cores.suave, marginTop: 10 }}>Arraste o card para a próxima etapa — o formulário abre pedindo o que é obrigatório. Banco Mercantil vai sozinho para a PrevSempre. Clique no card para abrir a ficha.</div>}
+      {!soLeitura && <div style={{ fontSize: 12, color: cores.suave, marginTop: 10 }}>{semMouse
+        ? 'Segure o card um instante e arraste para qualquer etapa. O formulário abre pedindo o que é obrigatório. Toque no card para abrir a ficha.'
+        : 'Arraste o card para qualquer etapa — o formulário abre pedindo o que é obrigatório; se pular um passo, abre o passo que falta. Arraste o fundo do quadro para os lados. Banco Mercantil vai sozinho para a PrevSempre. Clique no card para abrir a ficha.'}</div>}
       <label style={{ fontSize: 12.5, color: cores.suave, display: 'inline-flex', gap: 6, alignItems: 'center', marginTop: 8, cursor: 'pointer' }}>
         <input type="checkbox" checked={verFechados} onChange={e => setVerFechados(e.target.checked)} /> mostrar pagos antigos e cancelados
       </label>
       {verFechados && filtrada.some(c => c.etapa === 'cancelado') && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 10, marginTop: 10 }}>
+        <div ref={el => { colEls.current.__cancelados = el }} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 10, marginTop: 10 }}>
           {filtrada.filter(c => c.etapa === 'cancelado').map(cartao)}
         </div>
       )}
     </div>
+    {/* 03/12: "fantasma" do card que segue o dedo no celular (mexido direto no DOM, sem re-render) */}
+    {createPortal(<div ref={fantasmaRef} aria-hidden="true" style={{ display: 'none', position: 'fixed', left: 0, top: 0, zIndex: 2500, pointerEvents: 'none', maxWidth: 230, padding: '9px 13px', borderRadius: 13, background: '#fff', border: '2px solid #2563eb', boxShadow: '0 14px 34px rgba(15,23,42,.28)', fontFamily: fonte.familia, fontSize: 13, fontWeight: 800, color: cores.texto, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} />, document.body)}
+    </>
   )
 
   // ------------------------------------------------------------ calendario do mes
@@ -2744,7 +2927,7 @@ NÃO somente se: a imagem estiver claramente montada/editada, não for uma conve
         </div>
       )}
 
-      {modal && <ModalPD caso={modal.caso} acao={modal.acao} inicial={modal.inicial} onClose={() => setModal(null)} onFeito={() => { setModal(null); mostrar('Salvo'); carregar() }} />}
+      {modal && <ModalPD caso={modal.caso} acao={modal.acao} inicial={modal.inicial} aviso={modal.aviso} onClose={() => setModal(null)} onFeito={() => { setModal(null); mostrar('Salvo'); carregar() }} />}
       {modalCarta}
       {inssDe && <ModalINSS c={inssDe} onClose={() => setInssDe(null)} onPendencias={() => { setInssDe(null); setAba('pendencias') }} />}
       {guiaDe && <ModalGuia caso={guiaDe} podeAgir={!soLeitura && guiaDe.pode_agir !== false} onClose={() => setGuiaDe(null)} onMarcou={carregar} />}
