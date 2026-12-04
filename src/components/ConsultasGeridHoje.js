@@ -41,6 +41,7 @@ const cs = {
   atual: { fontSize: 12, color: '#5b6b84', marginTop: 2 },
   btn: (off) => ({ padding: '7px 13px', background: off ? '#e2e8f0' : '#0f172a', color: off ? '#94a3b8' : '#ffffff', border: 'none', borderRadius: 9, fontSize: 13, fontWeight: 600, cursor: off ? 'wait' : 'pointer', fontFamily: 'inherit' }),
   dias: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 12 },
+  equipes: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginLeft: 'auto', paddingLeft: 10, borderLeft: '1px solid #e4eaf3' },
   chip: (on) => ({ padding: '6px 12px', borderRadius: 999, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', background: on ? '#0f172a' : '#f2f5fa', color: on ? '#ffffff' : '#0f172a', border: '0.5px solid rgba(15,23,42,0.09)', fontFamily: 'inherit' }),
   data: (on) => ({ padding: '5px 9px', borderRadius: 9, fontSize: 12.5, fontFamily: 'inherit', color: '#0f172a', background: on ? 'rgba(15,23,42,.06)' : '#ffffff', border: on ? '1px solid #0f172a' : '0.5px solid rgba(15,23,42,0.16)' }),
   numeros: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(118px, 1fr))', gap: 8, marginTop: 12 },
@@ -73,6 +74,7 @@ export default function ConsultasGeridHoje() {
   const [semAcesso, setSemAcesso] = useState(false)
   const [carregando, setCarregando] = useState(false)
   const [falhou, setFalhou] = useState(false)     // erro ao atualizar depois de ja ter mostrado numeros
+  const [equipeVer, setEquipeVer] = useState('todos')  // escopo "tudo" (Bruno/Haru): Todos | KR | RT
   const pedido = useRef(0)                        // troca rapida de dia: so vale a resposta do ultimo pedido
 
   const carregar = useCallback(async (d) => {
@@ -94,9 +96,15 @@ export default function ConsultasGeridHoje() {
   // sem acesso, ou a primeira carga ainda nao voltou/deu erro: nao mostra nada
   if (semAcesso || !dados) return null
 
-  const lista = Array.isArray(dados.advogadas) ? dados.advogadas : []
+  const veTudo = dados.escopo === 'tudo'
+  const todas = Array.isArray(dados.advogadas) ? dados.advogadas : []
+  // 04/12/2026 (Bruno): quem ve tudo alterna entre Todos, KR e RT. So filtra o que o banco ja mandou;
+  // KR = tudo que nao e RT (mesma regra do escopo "kr" no banco). Os totais seguem o filtro.
+  const lista = !veTudo || equipeVer === 'todos' ? todas
+    : equipeVer === 'rt' ? todas.filter(a => a.equipe === 'rt')
+    : todas.filter(a => a.equipe !== 'rt')
   const propria = dados.escopo === 'propria'
-  const comEquipe = dados.escopo === 'tudo'
+  const comEquipe = veTudo && equipeVer === 'todos'
   // "Ultima hora" o banco conta a partir de AGORA: em dia passado sempre daria 0
   const ehHoje = dados.dia === hojeISO()
   const ultHora = (n) => (ehHoje ? num(n) : '—')
@@ -118,7 +126,7 @@ export default function ConsultasGeridHoje() {
     <div style={cs.box}>
       <div style={cs.topo}>
         <div>
-          <div style={cs.tit}>{propria ? 'Minhas consultas no Gerid' : 'Consultas no Gerid'} — {fmtDia(dados.dia)}</div>
+          <div style={cs.tit}>{propria ? 'Minhas consultas no Gerid' : 'Consultas no Gerid'}{veTudo && equipeVer !== 'todos' ? ` · ${equipeVer.toUpperCase()}` : ''} — {fmtDia(dados.dia)}</div>
           {dados.atualizado && <div style={cs.atual}>atualizado às {String(dados.atualizado).slice(0, 5)}</div>}
         </div>
         <button style={cs.btn(carregando)} disabled={carregando} onClick={() => carregar(dia)}>
@@ -131,6 +139,13 @@ export default function ConsultasGeridHoje() {
         <button style={cs.chip(modo === 'ontem')} onClick={() => trocarDia(somaDias(hoje, -1))}>Ontem</button>
         <input type="date" style={cs.data(modo === 'data')} value={dia} min={minimo} max={hoje}
           onChange={e => trocarDia(e.target.value)} aria-label="Escolher o dia" />
+        {veTudo && (
+          <div style={cs.equipes}>
+            {[['todos', 'Todos'], ['kr', 'KR'], ['rt', 'RT']].map(([k, rot]) => (
+              <button key={k} style={cs.chip(equipeVer === k)} onClick={() => setEquipeVer(k)}>{rot}</button>
+            ))}
+          </div>
+        )}
       </div>
       {falhou && <div style={cs.aviso}>Não consegui atualizar agora. Os números abaixo são da última carga.</div>}
 
