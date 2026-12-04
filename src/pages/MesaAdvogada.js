@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/AuthContext'
+import ConsultasGeridHoje from '../components/ConsultasGeridHoje'
 
 // ===== MESA DA ADVOGADA — Retroativo (25/08) =====
 // Regra do fluxo (Bruno): ninguem chega aqui sem ter passado pela conferencia PromoBank.
@@ -1191,6 +1192,9 @@ export default function MesaAdvogada() {
   return (
     <div style={s.wrap}>
       <h1 style={s.h1}>⚖️ Mesa da Advogada — Retroativo</h1>
+
+      {/* 04/12/2026 (Bruno) — quantas consultas no Gerid cada advogada fez no dia. Some sozinho para quem nao tem acesso. */}
+      <ConsultasGeridHoje />
 
       {/* 16/10 (Bruno) — LINHAS DO GRUPO. O que foi liberado hoje as 8h, ja com
           a vendedora, no mesmo formato que a advogada copia na aprovacao. E so
