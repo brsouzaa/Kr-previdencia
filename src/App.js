@@ -351,6 +351,9 @@ const IDS_TIME_MARYANA = [
 // 04/11 (Bruno): quem tem a aba PrevSempre (abertura de conta Mercantil + desconto dos honorarios)
 const IDS_PREVSEMPRE = ['f53681cf-1467-41a9-b679-211ca4225865'] // Maithe (Advogada)
 const IDS_PAINEL_LEADS = ['7190e7cc-01e2-4f05-95a3-b6e119d9537f'] // Guilherme Haru (Supervisão)
+// 04/12/2026 (Bruno): quem abre a Mesa da Advogada sem ser advogada/admin (quadro de consultas no Gerid). Mesma lista do Layout.js.
+// So abre a tela: decidir lead continua so advogada/admin (o banco confere em advogada_decidir).
+const IDS_MESA_ADVOGADA_EXTRA = ['7190e7cc-01e2-4f05-95a3-b6e119d9537f'] // Guilherme Haru (Supervisão)
 
 function paginaPermitida(profile, page) {
   const role = profile.role
@@ -369,6 +372,8 @@ function paginaPermitida(profile, page) {
   if (page === 'inadimplencia') return role === 'admin' || !!profile.posdef_papel
   // 26/11/2026 (Bruno) — PAINEL DE LEADS (tabulacao obrigatoria): admin + Haru. Mesma lista do Layout.js; o banco confere de novo (app_config painel_leads_ids).
   if (page === 'painel_leads') return role === 'admin' || IDS_PAINEL_LEADS.includes(profile.id)
+  // 04/12/2026 (Bruno) — MESA DA ADVOGADA por ID (Haru). So acrescenta acesso. Mesma lista do Layout.js.
+  if (page === 'mesa_advogada' && IDS_MESA_ADVOGADA_EXTRA.includes(profile.id)) return true
   // 09/11 (Bruno) — PAINEL DO VENDEDOR (relacionamento): mesma turma do Acompanhamento (posdef_papel) + admin.
   // O banco (vend_painel) so devolve as clientes da propria vendedora. Mesma regra do Layout.js.
   if (page === 'vend_acomp') return role === 'admin' || !!profile.posdef_papel
