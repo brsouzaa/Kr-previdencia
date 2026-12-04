@@ -607,6 +607,10 @@ export default function Layout({ children, page, setPage }) {
     const item = { key: 'painel_leads', label: '📨 Painel de leads' }
     nav = i >= 0 ? [...nav.slice(0, i + 1), item, ...nav.slice(i + 1)] : [...nav, item]
   }
+  // 04/12/2026 (Bruno) — MESA DA ADVOGADA para o Haru (quadro de consultas no Gerid). Mesma lista do App.js (IDS_MESA_ADVOGADA_EXTRA).
+  if (['7190e7cc-01e2-4f05-95a3-b6e119d9537f'].includes(profile?.id) && !nav.some(n => n.key === 'mesa_advogada')) {
+    nav = [...nav, { key: 'mesa_advogada', label: '⚖️ Mesa da Advogada' }]
+  }
   // 09/11 (Bruno) — PAINEL DO VENDEDOR (relacionamento): tarefas de contato + acompanhamento das vendas. Mesma regra do App.js.
   if ((profile?.posdef_papel || profile?.role === 'admin') && !nav.some(n => n.key === 'vend_acomp')) {
     nav = [...nav, { key: 'vend_acomp', label: '🤝 Minhas clientes (contato)' }]
