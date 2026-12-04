@@ -201,6 +201,8 @@ function maisRecenteEmCima(a, b) {
   if (da === db) return 0
   return db > da ? 1 : -1
 }
+// 04/12/2026 (Bruno): "Mostrar só os pendentes" vem do mais antigo (o que trava primeiro) pro mais recente
+function maisAntigoEmCima(a, b) { return maisRecenteEmCima(b, a) }
 function hojeBR() { return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }) }
 function horasDe(iso) {
   if (!iso) return null
@@ -803,19 +805,20 @@ export default function RevisaoIARetroativo({ setPage }) {
     setPopTab({ l, tipo: 'neg_vencida', motivo: '', obs: '' })
   }, [board, tabMap, tabResumo, popTab, vejoMaisDeUm, profile?.id])
 
-  // Aviso com som: lead recebido há mais de 3h e ainda sem tabulação (de novo a cada 3h enquanto continuar)
+  // Aviso com som: lead recebido há mais de 12h e ainda sem tabulação (de novo a cada 3h enquanto continuar)
+  // 04/12/2026 (Bruno): antes era a partir de 3h; lead só conta como pendente depois de 12h sem tabular.
   useEffect(() => {
     if (vejoMaisDeUm || !tabResumo) return
     const checar = () => {
-      const agora = Date.now(), janela = TAB_HORAS_AVISO * 3600000
+      const agora = Date.now(), janela = TAB_HORAS_AVISO * 3600000, inicioAviso = HORAS_ATRASADO * 3600000
       const atrasados = board.filter(l => l.bf_agente_id === profile?.id
         && tabMap[l.id]?.situacao === 'pendente' && l.entregue_vendedora_em
-        && agora - new Date(l.entregue_vendedora_em).getTime() >= janela
+        && agora - new Date(l.entregue_vendedora_em).getTime() >= inicioAviso
         && (!avisoTab.current[l.id] || agora - avisoTab.current[l.id] >= janela))
       if (!atrasados.length) return
       atrasados.forEach(l => { avisoTab.current[l.id] = agora })
       bip()
-      setToast(`⏰ ${atrasados.length === 1 ? `${primeiroNome(atrasados[0].nome) || 'Uma cliente'} está` : `${atrasados.length} clientes estão`} há mais de ${TAB_HORAS_AVISO}h sem tabulação`)
+      setToast(`⏰ ${atrasados.length === 1 ? `${primeiroNome(atrasados[0].nome) || 'Uma cliente'} está` : `${atrasados.length} clientes estão`} há mais de ${HORAS_ATRASADO}h sem tabulação`)
       setTimeout(() => setToast(null), 7000)
     }
     checar()
@@ -907,6 +910,13 @@ export default function RevisaoIARetroativo({ setPage }) {
     .map(l => ({ ...l, _aba: abaDoLead(l), _h: horasDe(l.entregue_vendedora_em) }))
     .filter(l => l._aba), [board, vendedorSel, vejoMaisDeUm, tabMap])
 
+  // 04/12/2026 (Bruno): lead que acabou de chegar NAO e pendente. So conta como pendente
+  // depois de 12h sem tabulacao (o mesmo corte da aba Atrasados). Negociacao vencida ja tem 3 dias+.
+  const idsPendValendo = useMemo(() => {
+    const ps = new Set(tabResumo?.ids_pendentes || [])
+    return new Set(mesa.filter(l => ps.has(l.id) && (horasDe(l.entregue_vendedora_em) ?? 0) >= HORAS_ATRASADO).map(l => l.id))
+  }, [mesa, tabResumo])
+
   // 22/10 (Bruno) — O FILTRO DE PERÍODO MANDA EM TUDO: cards do topo, abas,
   // alerta de 48h e lista. A versão antiga fazia o contrário de propósito (o
   // topo ignorava o filtro) e isso dava dois números diferentes na mesma tela
@@ -942,12 +952,12 @@ export default function RevisaoIARetroativo({ setPage }) {
       return achados.concat(fora).sort(maisRecenteEmCima)
     }
     // 26/11/2026: "Mostrar só os pendentes" (aviso de tabulação) — ignora aba e período
+    // 04/12/2026 (Bruno): só os de 12h+ sem tabulação, do mais antigo pro mais recente
     if (soPendentes && tabResumo) {
-      const ps = new Set(tabResumo.ids_pendentes || [])
-      return mesa.filter(l => ps.has(l.id)).sort(maisRecenteEmCima)
+      return mesa.filter(l => idsPendValendo.has(l.id)).sort(maisAntigoEmCima)
     }
     return mesaFiltrada.filter(l => l._aba === aba).sort(maisRecenteEmCima)
-  }, [board, mesa, mesaFiltrada, aba, buscaAtiva, extrasBusca, soPendentes, tabResumo, tabMap])
+  }, [board, mesa, mesaFiltrada, aba, buscaAtiva, extrasBusca, soPendentes, tabResumo, tabMap, idsPendValendo])
 
   // ===== NÚMEROS DO TOPO — todos sobre mesaFiltrada (ver nota acima) =====
   const caiuHoje = mesaFiltrada.filter(l => l._aba !== 'fechou' && l._aba !== 'recuperar'
@@ -1411,6 +1421,8 @@ export default function RevisaoIARetroativo({ setPage }) {
                       && ['hoje', 'represado', 'contato', 'retomar'].includes(l._aba)) {
                     // 01/12/2026 (Bruno): conta 24h a partir de quando o lead chegou
                     const h = horasDe(l.entregue_vendedora_em) ?? 0
+                    // 04/12/2026 (Bruno): antes de 12h o lead é Novo, não pendente — sem selo
+                    if (h < HORAS_ATRASADO) return null
                     return h >= HORAS_TRAVA
                       ? <span style={ui.pill(cores.perigo)}>⛔ sem tabulação há +{HORAS_TRAVA}h</span>
                       : <span style={ui.pill(cores.alerta)}>⏰ tabular em até {HORAS_TRAVA - h}h</span>
