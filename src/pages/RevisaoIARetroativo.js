@@ -475,6 +475,8 @@ const s = {
   btnAcao: (cor) => ({ padding: '11px 13px', borderRadius: raio.botao, cursor: 'pointer', fontSize: 12, fontWeight: 700, fontFamily: 'inherit', border: `1.5px solid ${cor}44`, background: `${cor}0d`, color: cor }),
 
   obsArea: { width: '100%', marginTop: 10, padding: 11, fontSize: 13, borderRadius: raio.botao, border: `1px solid ${cores.cardBorda}`, minHeight: 58, resize: 'vertical', fontFamily: 'inherit', boxSizing: 'border-box' },
+  // 04/12/2026: nome fixo em cima do campo (o texto cinza de dentro some quando a vendedora digita)
+  rotCampo: { display: 'block', fontSize: 12, fontWeight: 800, color: cores.texto },
 
   vazio: { ...ui.card, padding: 40, textAlign: 'center' },
   toast: { position: 'fixed', bottom: 22, left: '50%', transform: 'translateX(-50%)', padding: '12px 22px', borderRadius: raio.botao, background: cores.texto, color: '#fff', fontSize: 13, fontWeight: 600, zIndex: 9999, boxShadow: sombras.cardHover },
@@ -1722,13 +1724,34 @@ export default function RevisaoIARetroativo({ setPage }) {
 
             {/* 26/10 — caixa de observação da aba "Telefone errado". Mesmo
                 comportamento das abas de trabalho: abre no 1º clique, grava no Confirmar. */}
-            {l._aba === 'tel' && chaveObs && (
-              <div>
-                {chaveObs.endsWith(':reabrir') && (
-                  <input value={telManual} onChange={e => setTelManual(e.target.value)} inputMode="tel"
-                    placeholder="Telefone novo com DDD (obrigatório) — ex.: (11) 98765-4321"
-                    style={{ ...s.obsArea, minHeight: 0, height: 44, marginBottom: 8, fontWeight: 700 }} />
+            {/* 04/12/2026 (Bruno) — "Achei por outro meio": a vendedora digitava o telefone no campo de
+                anotação (os dois campos eram iguais, só com o texto cinza dentro). Agora cada campo tem o
+                nome fixo em cima, o telefone vem primeiro e a anotação é uma linha só. */}
+            {l._aba === 'tel' && chaveObs && chaveObs.endsWith(':reabrir') && (
+              <div style={{ marginTop: 10 }}>
+                <label style={s.rotCampo}>① Telefone novo da cliente, com DDD (obrigatório)</label>
+                <input autoFocus value={telManual} onChange={e => setTelManual(e.target.value)} inputMode="tel"
+                  placeholder="ex.: (11) 98765-4321"
+                  style={{ ...s.obsArea, marginTop: 4, minHeight: 0, height: 44, fontWeight: 700, border: `1.5px solid ${cores.azul}` }} />
+                <label style={{ ...s.rotCampo, marginTop: 10 }}>② Como achou o número? (opcional)</label>
+                <input value={obs} onChange={e => setObs(e.target.value)}
+                  placeholder="ex.: contato de referência, ela chamou no WhatsApp"
+                  style={{ ...s.obsArea, marginTop: 4, minHeight: 0, height: 40 }} />
+                <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                  <button style={{ ...ui.btnPrimario, opacity: marcando === l.id || soDigitos(telManual).length < 10 ? .6 : 1 }}
+                    disabled={marcando === l.id || soDigitos(telManual).length < 10}
+                    onClick={() => acheiPorFora(l)}>
+                    {marcando === l.id ? 'Gravando…' : 'Salvar número novo'}
+                  </button>
+                  <button style={s.btnGhost} onClick={() => { setObsAberta(null); setObs('') }}>Cancelar</button>
+                </div>
+                {soDigitos(telManual).length < 10 && (
+                  <div style={{ fontSize: 12, fontWeight: 700, color: cores.perigo, marginTop: 6 }}>Falta o telefone novo com DDD no campo ①</div>
                 )}
+              </div>
+            )}
+            {l._aba === 'tel' && chaveObs && !chaveObs.endsWith(':reabrir') && (
+              <div>
                 <textarea style={s.obsArea} value={obs} onChange={e => setObs(e.target.value)}
                   placeholder={chaveObs.endsWith(':sem_direito')
                     ? 'Por que ela não tem direito? (obrigatório)'
