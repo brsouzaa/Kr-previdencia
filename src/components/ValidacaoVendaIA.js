@@ -48,6 +48,26 @@ async function tamanhoNoServidor(url) {
   catch (_e) { return null; }
 }
 const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36);
+// 05/12/2026 (Bruno): AVISO de arquivo repetido na hora do anexo (so avisa, nao bloqueia nem troca nada).
+// Antes so a I.A acusava "mesmo arquivo em 2 campos" depois de validar, e a vendedora validava de novo.
+// Impressao digital = SHA-256 do conteudo; sem crypto no navegador, compara nome + tamanho.
+async function digitalDoArquivo(f) {
+  try {
+    if (!window.crypto || !window.crypto.subtle || !f.arrayBuffer) return '';
+    const h = await window.crypto.subtle.digest('SHA-256', await f.arrayBuffer());
+    return Array.from(new Uint8Array(h)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  } catch (_e) { return ''; }
+}
+function repetidoEm(arq, x) {
+  for (const [k, lista] of Object.entries(arq || {})) {
+    for (const y of (lista || [])) {
+      if (y.id === x.id || !y.url) continue;
+      const igual = (x.hash && y.hash) ? x.hash === y.hash : (x.nome === y.nome && x.tamanho != null && x.tamanho === y.tamanho);
+      if (igual) return k;
+    }
+  }
+  return '';
+}
 const soDig = (s) => String(s || '').replace(/\D/g, '');
 
 // ===== 02/12/2026 (Bruno): RESULTADO EM LINGUAGEM DE VENDEDOR =====
@@ -333,7 +353,7 @@ export default function ValidacaoVendaIA({ supabase, cpf, ficha = {}, clienteId,
       if (!f.size) { setErro(VAZIO_MSG(f.name)); continue; }
       const ext = (f.name.split('.').pop() || 'bin').toLowerCase();
       const caminho = `${pasta.current}/${chave}_${uid()}.${ext}`;
-      const tmp = { nome: f.name, url: '', enviando: true, id: uid(), tamanho: f.size };
+      const tmp = { nome: f.name, url: '', enviando: true, id: uid(), tamanho: f.size, hash: await digitalDoArquivo(f) };
       setArq((a) => ({ ...a, [chave]: [...(a[chave] || []), tmp] }));
       const { error } = await supabase.storage.from(BUCKET).upload(caminho, f, { upsert: false, contentType: f.type || undefined });
       if (error) {
@@ -422,11 +442,15 @@ export default function ValidacaoVendaIA({ supabase, cpf, ficha = {}, clienteId,
                 </div>
               </div>
               {lista.map((x) => (
-                <div key={x.id} style={{ fontSize: 12, marginTop: 6, display: 'flex', gap: 8 }}>
+                <div key={x.id} style={{ fontSize: 12, marginTop: 6, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                   <span>{x.enviando ? '⏳' : '📎'} {x.nome}</span>
                   {x.tamanho != null && <span style={{ color: x.tamanho ? C.muted : C.bad, fontWeight: x.tamanho ? 400 : 700 }}>{x.tamanho ? fmtTam(x.tamanho) : 'VAZIO (0 KB)'}</span>}
                   {!x.enviando && <a href={x.url} target="_blank" rel="noreferrer">ver</a>}
                   <button onClick={() => remover(k, x.id)} style={{ border: 'none', background: 'none', color: C.bad, cursor: 'pointer' }}>remover</button>
+                  {!x.enviando && (() => { const r = repetidoEm(arq, x); return r ? (
+                    <span style={{ color: C.warn, background: C.warnBg, fontWeight: 700, borderRadius: 6, padding: '0 6px' }}>
+                      ⚠️ Mesmo arquivo de "{(DOC[r] && DOC[r].t) || r}"{r === k ? ' (anexado 2 vezes aqui)' : ''}. Confira se é o documento certo.
+                    </span>) : null; })()}
                 </div>))}
               {!lista.length && <div style={{ fontSize: 12, color: C.muted, marginTop: 6 }}>Arraste o arquivo aqui ou clique em Anexar.</div>}
             </div>);
