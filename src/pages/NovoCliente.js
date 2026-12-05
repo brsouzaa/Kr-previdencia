@@ -267,6 +267,10 @@ export default function NovoCliente({ onSucesso }) {
   // se a vendedora trocar CPF, filho ou motivo, deixa de valer na hora (igual a regra de 20/10).
   const [reuso, setReuso] = useState(null)
   const prefillCpfRef = useRef('')
+  // 05/12/2026 (Bruno): e-mail ja vem preenchido com o que a vendedora MAIS usa nos cadastros dela.
+  // So completa o campo vazio quando a tela abre (e no "Novo cliente"); ela pode apagar e trocar.
+  const [emailPadrao, setEmailPadrao] = useState('')
+  const emailAutoRef = useRef(false)
   // 18/11/2026 (Bruno): rascunho recuperado (aviso no topo) e advogado do rascunho esperando a lista carregar
   const [rascunho, setRascunho] = useState(null)
   const advPendenteRef = useRef('')
@@ -326,6 +330,26 @@ export default function NovoCliente({ onSucesso }) {
   const tempIdRef = useRef(`temp_${Date.now()}_${Math.random().toString(36).slice(2,8)}`)
 
   function set(f, v) { setC(c => ({ ...c, [f]: v })) }
+
+  useEffect(() => {
+    if (!profile?.id) return
+    let vivo = true
+    supabase.from('clientes').select('email').eq('vendedor_operador_id', profile.id)
+      .order('created_at', { ascending: false }).limit(60)
+      .then(({ data }) => {
+        if (!vivo || !Array.isArray(data)) return
+        const cont = {}
+        data.forEach(r => { const e = String(r.email || '').trim().toLowerCase(); if (emailValido(e)) cont[e] = (cont[e] || 0) + 1 })
+        const top = Object.entries(cont).sort((a, b) => b[1] - a[1])[0]
+        if (top) setEmailPadrao(top[0])
+      }, () => {})
+    return () => { vivo = false }
+  }, [profile?.id])
+  useEffect(() => {
+    if (!emailPadrao || emailAutoRef.current) return
+    emailAutoRef.current = true
+    setC(prev => (prev.email ? prev : { ...prev, email: emailPadrao }))
+  }, [emailPadrao])
   function setDoc(chave, url) { setDocs(d => ({ ...d, [chave]: url })) }
 
   // === Verificar CPF duplicado em tempo real ===
@@ -511,26 +535,44 @@ export default function NovoCliente({ onSucesso }) {
     const cli = hist?.cliente || null
     const val = hist?.validacao || null
     const dp = (cli && cli.dados_produto) || {}
-    const vinc = lead?.vinculo || null
+    let vinc = lead?.vinculo || null
+    // 05/12/2026 (Bruno): sem o "Fechou!" da Mesa, o vinculo vem do Gerid pelo CPF (RPC novo_cliente_vinculo_gerid).
+    // Mesma regra de antes; so completa campo vazio e a vendedora pode trocar a resposta.
+    let vincDoGerid = false
+    if (!vinc && (produtoAtual || c.produto || 'Maternidade Mãe') === 'Maternidade Mãe') {
+      try {
+        const { data: vg } = await supabase.rpc('novo_cliente_vinculo_gerid', { p_cpf: d })
+        if (vg && vg.tipo) { vinc = { tipo: vg.tipo, fim: vg.fim, ehBeneficio: vg.eh_beneficio === true, filhoDn: vg.filho_dn }; vincDoGerid = true }
+      } catch (_) { /* sem o Gerid: segue como antes */ }
+    }
     // novo vinculo do Gerid da mesa: emprego encerrado antes do parto => ja trabalhou CLT, nao trabalhava no parto
     const dnMesa = dataISO(lead?.dn)
+    const dnRef = dnMesa || (vincDoGerid ? dataISO(vinc?.filhoDn) : '')
     let clt = null
     if (vinc && /empregad|dom[eé]stic/i.test(String(vinc.tipo || '')) && !vinc.ehBeneficio) {
       const fim = dataISO(vinc.fim)
-      if (fim && (!dnMesa || fim < dnMesa)) clt = { ja: 'sim', trab: 'nao', saida: `${fim.slice(5, 7)}/${fim.slice(0, 4)}` }
+      if (fim && (!dnRef || fim < dnRef)) clt = { ja: 'sim', trab: 'nao', saida: `${fim.slice(5, 7)}/${fim.slice(0, 4)}` }
+    }
+    // vinculo do Gerid so vale se for do MESMO filho que vai ficar na tela
+    if (vincDoGerid && clt) {
+      const dnTela = dnMesa || dataISO(val?.dn) || dataISO(dp.data_nascimento_bebe) || dataISO(c.data_nascimento_bebe)
+      if (dnTela && dnTela !== dataISO(vinc.filhoDn)) clt = null
     }
     const simNao = (b) => (b === true ? 'sim' : b === false ? 'nao' : '')
     const origem = []
     if (lead) origem.push('Mesa do Retroativo')
+    // sem outra fonte, o filho tambem vem do Gerid (o filho aprovado, o mesmo que a Mesa mostra)
+    const dnDoGerid = vincDoGerid && !dnMesa && !dataISO(val?.dn) && !dataISO(dp.data_nascimento_bebe) && !dataISO(c.data_nascimento_bebe)
+      ? dataISO(vinc.filhoDn) : ''
     // 18/11 (Bruno): telefone que o vendedor trocou no lead (Assertiva / achei por fora) vale mais que o do lead e o do cadastro antigo
     const telLead = telDoBanco(hist?.tel_lead)
     if (telLead && !lead) origem.push('telefone novo do lead')
     if (cli) origem.push(`cadastro ${cli.status === 'cancelado' ? 'cancelado' : cli.status === 'barrado_pos_venda' ? 'barrado no pós-venda' : 'expirado'} de ${dataBR(String(cli.criado_em || '').slice(0, 10))}`)
-    if (!origem.length && !val) { return }
+    if (!origem.length && !val && !(vincDoGerid && (clt || dnDoGerid))) { return }
 
     // filho: mesa > validacao > cadastro anterior
     const dnVal = dataISO(val?.dn)
-    const dnFinal = dnMesa || dnVal || dataISO(dp.data_nascimento_bebe)
+    const dnFinal = dnMesa || dnVal || dataISO(dp.data_nascimento_bebe) || dnDoGerid
     // validacao reaproveitada so se for do MESMO filho que vai ficar na tela
     const usarVal = !!val && (produtoAtual || c.produto || 'Maternidade Mãe') === 'Maternidade Mãe' && !!dnVal && dnVal === dnFinal
     const motivoFinal = (usarVal && MOTIVO_DO_PERFIL[val.perfil]) || dp.motivo_aprovacao || ''
@@ -915,7 +957,7 @@ export default function NovoCliente({ onSucesso }) {
   }
 
   function novoCadastro() {
-    setC({ produto: '', nome:'', cpf:'', rg:'', telefone:'', email:'', cep:'', rua:'', numero:'', bairro:'', cidade:'', uf:'', observacao: '', nis:'', data_prevista_parto:'', meses_gravidez:'', data_nascimento_bebe:'', ja_trabalhou_clt:'', trabalhava_no_nascimento:'', recebeu_seguro_desemprego:'', saida_emprego_mes_ano:'', motivo_aprovacao:'' })
+    setC({ produto: '', nome:'', cpf:'', rg:'', telefone:'', email: emailPadrao || '', cep:'', rua:'', numero:'', bairro:'', cidade:'', uf:'', observacao: '', nis:'', data_prevista_parto:'', meses_gravidez:'', data_nascimento_bebe:'', ja_trabalhou_clt:'', trabalhava_no_nascimento:'', recebeu_seguro_desemprego:'', saida_emprego_mes_ano:'', motivo_aprovacao:'' })
     setDocs({ rg_frente: null, rg_verso: null, comprovante_1: null, comprovante_2: null, comprovante_endereco: null, extrato_fgts: null })
     setCepStatus(null); setEndLockado(false); setCidadeStatus(null); setSalvo(null); setDuplicado(null)
     setAdvogadoSel(''); setEmissao(null)
