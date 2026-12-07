@@ -142,7 +142,8 @@ function noPeriodo(ts, per) {
   if (per === 'hoje') return d === hoje
   if (per === 'ontem') return d === somaHoje(-1)
   if (per === 'mes') return d.slice(0, 7) === hoje.slice(0, 7) && d <= hoje
-  if (per === 'semana') { const dow = new Date(hoje + 'T12:00:00').getDay(); return d >= somaHoje(-((dow + 6) % 7)) && d <= hoje }
+  // 07/12/2026 (Bruno): semana do INSS = SABADO a SEXTA (mesma regra do protocolo_painel)
+  if (per === 'semana') { const dow = new Date(hoje + 'T12:00:00').getDay(); return d >= somaHoje(-((dow + 1) % 7)) && d <= hoje }
   return true
 }
 
