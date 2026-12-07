@@ -1664,7 +1664,8 @@ export default function PosDeferimento() {
     if (!d) return false
     if (per === 'hoje') return d === hoje
     if (per === 'ontem') return d === somaDias(hoje, -1)
-    if (per === 'semana') { const dow = new Date(hoje + 'T12:00:00').getDay(); return d >= somaDias(hoje, -((dow + 6) % 7)) && d <= hoje }
+    // 07/12/2026 (Bruno): semana do INSS = SABADO a SEXTA (domingo paga junto com a semana seguinte)
+    if (per === 'semana') { const dow = new Date(hoje + 'T12:00:00').getDay(); return d >= somaDias(hoje, -((dow + 1) % 7)) && d <= hoje }
     if (per === 'mes') return d.slice(0, 7) === hoje.slice(0, 7) && d <= hoje
     if (per === 'datas') return (!datas.de || d >= datas.de) && (!datas.ate || d <= datas.ate)
     return true
