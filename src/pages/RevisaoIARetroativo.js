@@ -734,10 +734,16 @@ export default function RevisaoIARetroativo({ setPage }) {
     try {
       const ids = visiveis.map(l => l.id).filter(Boolean)
       if (ids.length) {
-        const { data: tb } = await supabase.rpc('retroativo_tabulacao_dos_leads', { p_ids: ids })
+        // 07/12/2026 (Bruno): o banco devolve no máximo 1.000 linhas por chamada. Mesa de time
+        // (Ronaldo = 1.465 leads) perdia a tabulação dos mais novos e "Em negociação" caía em Atrasados.
+        // Agora pede em blocos de 1.000. Se um bloco falhar, fica a tabulação que já estava na tela.
+        const blocos = []
+        for (let i = 0; i < ids.length; i += 1000) blocos.push(ids.slice(i, i + 1000))
+        const rs = await Promise.all(blocos.map(b => supabase.rpc('retroativo_tabulacao_dos_leads', { p_ids: b })))
         if (meuReq !== reqAtual.current) return
+        if (rs.some(r => r.error || !Array.isArray(r.data))) throw new Error('tabulacao incompleta')
         const mapa = {}
-        for (const r of (tb || [])) mapa[r.lead_id] = r
+        for (const r of rs) for (const x of r.data) mapa[x.lead_id] = x
         setTabMap(mapa)
       }
     } catch (_) { /* sem tabulação na tela */ }
