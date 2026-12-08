@@ -2648,6 +2648,22 @@ NÃO somente se: a imagem estiver claramente montada/editada, não for uma conve
     return base.filter(noPeriodo).filter(c => !pgTipo || tipoCobranca(c) === pgTipo)
       .sort((a, b) => String(a.data_pagamento).localeCompare(String(b.data_pagamento)) || String(a.nome).localeCompare(String(b.nome)))
   }, [filtrada, pgPeriodo, pgTipo, hoje, amanha, fimSemana, pgDatas])
+  // 08/12/2026 (Bruno): na aba Pagamentos tambem quem JA PAGOU (marcado "Pagou"/"Descontou"), com o mesmo filtro.
+  // O periodo vale pela data em que a cliente ia receber (mesma regra do card "Pagaram no mes"); sem essa data, vale o dia em que pagou.
+  const pagosPg = useMemo(() => {
+    const noPeriodo = (d) => {
+      if (!d) return false
+      if (pgPeriodo === 'hoje') return d === hoje
+      if (pgPeriodo === 'amanha') return d === amanha
+      if (pgPeriodo === 'semana') return d >= hoje && d <= fimSemana
+      if (pgPeriodo === '30') return d >= hoje && d <= somaDias(hoje, 30)
+      if (pgPeriodo === 'atrasados') return d < hoje
+      if (pgPeriodo === 'datas') return (!pgDatas.de || d >= pgDatas.de) && (!pgDatas.ate || d <= pgDatas.ate)
+      return true
+    }
+    return filtrada.filter(c => c.etapa === 'baixado' && noPeriodo(c.data_pagamento || c.pago_em) && (!pgTipo || pgTipo === 'pagos' || tipoCobranca(c) === pgTipo))
+      .sort((a, b) => String(b.pago_em || '').localeCompare(String(a.pago_em || '')) || String(a.nome).localeCompare(String(b.nome)))
+  }, [filtrada, pgPeriodo, pgTipo, hoje, amanha, fimSemana, pgDatas])
   const contaPg = useMemo(() => {
     const base = filtrada.filter(c => ESPERANDO.includes(c.etapa) && c.data_pagamento)
     return {
@@ -2697,6 +2713,7 @@ NÃO somente se: a imagem estiver claramente montada/editada, não for uma conve
         </button>
       )
     }
+    const honorPg = pagosPg.reduce((t, c) => t + Number(c.honorario_valor || 0), 0)
     const resumo = ['cobrar', 'auto', 'prev_pendente'].map(k => {
       const it = pagamentos.filter(c => tipoCobranca(c) === k)
       return { k, n: it.length, total: it.reduce((s, c) => s + Number(c.valor_beneficio || 0), 0) }
@@ -2725,10 +2742,11 @@ NÃO somente se: a imagem estiver claramente montada/editada, não for uma conve
             {chip('cobrar', setPgTipo, pgTipo, '💳 Cobrar cliente', null, '#7c3aed')}
             {chip('auto', setPgTipo, pgTipo, '🏦 Desconto automático', null, AZUL_PREV)}
             {chip('prev_pendente', setPgTipo, pgTipo, '❓ PrevSempre a confirmar', null, '#d97706')}
+            {chip('pagos', setPgTipo, pgTipo, '🤝 Já pagaram', null, cores.ok)}
           </div>
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, minmax(0,1fr))', gap: 12 }}>
-          {resumo.map(r => {
+        <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(4, minmax(0,1fr))', gap: 12 }}>
+          {pgTipo !== 'pagos' && resumo.map(r => {
             const t = TIPO_COBRANCA[r.k]
             return (
               <div key={r.k} style={{ ...card, padding: '12px 14px', borderLeft: `4px solid ${t.cor}` }}>
@@ -2738,8 +2756,14 @@ NÃO somente se: a imagem estiver claramente montada/editada, não for uma conve
               </div>
             )
           })}
+          <div style={{ ...card, padding: '12px 14px', borderLeft: `4px solid ${cores.ok}` }}>
+            <div style={{ fontSize: 12, fontWeight: 800, color: cores.ok }}>🤝 Já pagaram</div>
+            <div style={{ fontSize: 24, fontWeight: 800, color: cores.texto, marginTop: 2 }}>{pagosPg.length} <span style={{ fontSize: 13, fontWeight: 600, color: cores.suave }}>· {reais(honorPg)} de honorário</span></div>
+            <div style={{ fontSize: 12, color: cores.suave, marginTop: 2 }}>Clientes marcadas como Pagou ou Descontou, no filtro escolhido</div>
+          </div>
         </div>
-        {dias.length === 0 && <div style={{ ...card, padding: 30, textAlign: 'center', color: cores.suave }}>Nenhum pagamento neste período.</div>}
+        {pgTipo !== 'pagos' && dias.length === 0 && <div style={{ ...card, padding: 30, textAlign: 'center', color: cores.suave }}>Nenhum pagamento neste período.</div>}
+        {pgTipo === 'pagos' && pagosPg.length === 0 && <div style={{ ...card, padding: 30, textAlign: 'center', color: cores.suave }}>Ninguém pagou neste período.</div>}
         {dias.map(g => {
           const cor = g.d < hoje ? cores.perigo : g.d === hoje ? '#d97706' : g.d === amanha ? '#7c3aed' : '#2563eb'
           const nAuto = g.itens.filter(ehAutomatico).length
@@ -2755,6 +2779,29 @@ NÃO somente se: a imagem estiver claramente montada/editada, não for uma conve
             </div>
           )
         })}
+        {pagosPg.length > 0 && (
+          <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
+            <div style={{ padding: '11px 14px', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', background: hexA(cores.ok, 0.06), borderBottom: `1px solid ${cores.cardBorda}` }}>
+              <span style={{ fontSize: 14.5, fontWeight: 800, color: cores.texto }}>🤝 Já pagaram</span>
+              <span style={{ marginLeft: 'auto', fontSize: 12, color: cores.suave }}>{pagosPg.length} cliente{pagosPg.length === 1 ? '' : 's'} · {reais(honorPg)} de honorário</span>
+            </div>
+            {pagosPg.map((c, i) => (
+              <div key={c.id} onClick={() => setAberto(c.id)} className="kr-linha" style={{ display: 'flex', gap: 12, alignItems: 'center', padding: '11px 14px', borderTop: i ? `1px solid ${cores.cardBorda}` : 'none', cursor: 'pointer', flexWrap: isMobile ? 'wrap' : 'nowrap' }}>
+                <div style={{ width: 4, alignSelf: 'stretch', borderRadius: 4, background: cores.ok, flexShrink: 0 }} />
+                <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+                  <div style={{ fontSize: 14, fontWeight: 800, color: cores.texto }}>{c.nome}</div>
+                  <div style={{ fontSize: 12.5, color: cores.suave, marginTop: 2 }}>
+                    {c.data_pagamento ? `Recebia ${fmtData(c.data_pagamento)} · ` : ''}<b style={{ color: cores.ok }}>pagou {fmtData(c.pago_em)}</b>{c.banco ? ` · ${c.banco}` : ''}{(c.responsaveis || []).length ? ` · ${c.responsaveis.join(', ')}` : ''}
+                  </div>
+                </div>
+                <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                  <div style={{ fontSize: 14, fontWeight: 800, color: cores.texto, fontVariantNumeric: 'tabular-nums' }}>{c.honorario_valor ? reais(c.honorario_valor) : '—'}</div>
+                  {c.honorario_forma && <div style={{ fontSize: 11.5, color: cores.suave }}>{c.honorario_forma}</div>}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     )
   })()
