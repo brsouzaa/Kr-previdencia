@@ -118,12 +118,11 @@ export default function Entregas() {
         }).eq('id', modalDevolucao.id)
         if (error) throw error
       } else {
-        // Reemissão — cancela ZapSign, vendedor corrige dados, supervisora reemite
-        const resp = await supabase.functions.invoke('gerar-contratos-zapsign/devolver-reemissao', {
-          body: { cliente_id: modalDevolucao.id, motivo: motivoDevolucao, analista_id: profile.id }
-        })
-        if (resp.error) throw new Error(typeof resp.error === 'string' ? resp.error : JSON.stringify(resp.error))
-        if (!resp.data?.ok) throw new Error(resp.data?.error || 'Erro')
+        // Reemissão — cancela o contrato errado e devolve o cadastro para a vendedora corrigir os dados e pedir o contrato novo
+        // 09/12/2026 (Bruno): antes ia direto para a Fila de digitacao (aguardando_emissao) e a vendedora nao conseguia corrigir.
+        const { data: j, error } = await supabase.rpc('analista_devolver_para_correcao', { p_cliente_id: modalDevolucao.id, p_motivo: motivoDevolucao })
+        if (error) throw error
+        if (!j?.ok) throw new Error(j?.erro || 'Erro')
       }
 
       await refreshLote(modalDevolucao.lote_id)
