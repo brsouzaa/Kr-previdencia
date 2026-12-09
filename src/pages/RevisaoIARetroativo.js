@@ -158,6 +158,7 @@ const ABAS = [
   ['hoje', '🔥 Novos (até 12h)'],          // 01/12/2026 (Bruno): atrasado = 12h sem "pego"
   ['represado', '📦 Atrasados (+12h)'],
   ['contato', '📞 Em contato'],
+  ['negociacao', '🤝 Negociação'],   // 09/12/2026 (Bruno): negociacao tem aba propria (vencidas e no prazo)
   ['retomar', '🔁 Não respondeu'],
   ['nao_quis', '🙅 Não quis fechar'],   // 26/11/2026: tabulação
   ['tel', '📵 Telefone errado'],
@@ -188,6 +189,8 @@ function diaBR(iso) {
 // sumia no filtro "Hoje", porque o filtro olhava só a chegada do lead na mesa.
 // Ordem, filtro e selo agora usam esta função — uma data só por aba.
 function dataDoFato(l) {
+  // 09/12/2026 (Bruno): na aba Negociacao o periodo vale pela data em que marcou "Em negociacao"
+  if (l._aba === 'negociacao') return l._tab_em || l.entregue_vendedora_em
   return (l._aba === 'fechou' || l._aba === 'recuperar')
     ? (l.cliente_em || l.entregue_vendedora_em) : l.entregue_vendedora_em
 }
@@ -513,6 +516,7 @@ export default function RevisaoIARetroativo({ setPage }) {
   const [aba, setAba] = useState(() => (cacheIni && cacheIni.aba) || 'hoje')
   // 28/10 (Bruno): a tela abre em "Hoje". "Todo o período" continua no seletor.
   const [periodo, setPeriodo] = useState(() => (cacheIni && cacheIni.periodo) || 'hoje')
+  const [negFiltro, setNegFiltro] = useState('todas')   // 09/12/2026: aba Negociacao -> todas | vencidas | prazo
   // 22/10 — vendedor escolhido. Começa no que ficou guardado da última visita;
   // '' (string vazia) é uma escolha válida e quer dizer "toda a operação".
   const [vendedorSel, setVendedorSel] = useState(() => {
@@ -806,12 +810,13 @@ export default function RevisaoIARetroativo({ setPage }) {
 
   // "Em negociação" há mais de 3 dias sem virar venda: pergunta (uma vez por lead nesta tela)
   useEffect(() => {
-    if (vejoMaisDeUm || popTab || !tabResumo || !tabResumo.negociacao_vencida) return
+    // 09/12/2026 (Bruno): a pergunta da negociacao vencida vale mesmo com a tabulacao obrigatoria desligada
+    if (vejoMaisDeUm || popTab) return
     const l = board.find(x => x.bf_agente_id === profile?.id && tabMap[x.id]?.situacao === 'negociacao_vencida' && !perguntouNeg.current[x.id])
     if (!l) return
     perguntouNeg.current[l.id] = true
     setPopTab({ l, tipo: 'neg_vencida', motivo: '', obs: '' })
-  }, [board, tabMap, tabResumo, popTab, vejoMaisDeUm, profile?.id])
+  }, [board, tabMap, popTab, vejoMaisDeUm, profile?.id])
 
   // Aviso com som: lead recebido há mais de 12h e ainda sem tabulação (de novo a cada 3h enquanto continuar)
   // 04/12/2026 (Bruno): antes era a partir de 3h; lead só conta como pendente depois de 12h sem tabular.
@@ -899,7 +904,8 @@ export default function RevisaoIARetroativo({ setPage }) {
     const tAtual = tabMap[l.id]?.atual
     if (tAtual === 'nao_quis') return 'nao_quis'
     if (tAtual === 'homem') return 'sem_direito'
-    if (tAtual === 'negociacao') return 'contato'
+    // 09/12/2026 (Bruno): "Em negociacao" tem aba propria; la aparecem as vencidas (+3 dias) e as no prazo
+    if (tAtual === 'negociacao') return 'negociacao'
     if (l.vend_status === 'sem_direito') return 'sem_direito'
     if (l.vend_status === 'tel_errado') return 'tel'
     if (l.vend_status === 'sem_resposta') return 'retomar'
@@ -915,7 +921,7 @@ export default function RevisaoIARetroativo({ setPage }) {
     // 16/11/2026: o seletor gravado no navegador (kr_mesa_vendedor) so vale pra quem VE MAIS DE UM.
     // Vendedora que abre num navegador onde uma supervisora escolheu outra pessoa ficava com a mesa zerada (Duda).
     .filter(l => !vejoMaisDeUm || !vendedorSel || l.bf_agente_id === vendedorSel)
-    .map(l => ({ ...l, _aba: abaDoLead(l), _h: horasDe(l.entregue_vendedora_em) }))
+    .map(l => ({ ...l, _aba: abaDoLead(l), _h: horasDe(l.entregue_vendedora_em), _tab_em: tabMap[l.id]?.tab_em || null }))
     .filter(l => l._aba), [board, vendedorSel, vejoMaisDeUm, tabMap])
 
   // 04/12/2026 (Bruno): lead que acabou de chegar NAO e pendente. So conta como pendente
@@ -964,8 +970,10 @@ export default function RevisaoIARetroativo({ setPage }) {
     if (soPendentes && tabResumo) {
       return mesa.filter(l => idsPendValendo.has(l.id)).sort(maisAntigoEmCima)
     }
-    return mesaFiltrada.filter(l => l._aba === aba).sort(maisRecenteEmCima)
-  }, [board, mesa, mesaFiltrada, aba, buscaAtiva, extrasBusca, soPendentes, tabResumo, tabMap, idsPendValendo])
+    return mesaFiltrada.filter(l => l._aba === aba)
+      .filter(l => aba !== 'negociacao' || negFiltro === 'todas' || (negFiltro === 'vencidas') === (tabMap[l.id]?.situacao === 'negociacao_vencida'))
+      .sort(maisRecenteEmCima)
+  }, [board, mesa, mesaFiltrada, aba, buscaAtiva, extrasBusca, soPendentes, tabResumo, tabMap, idsPendValendo, negFiltro])
 
   // ===== NÚMEROS DO TOPO — todos sobre mesaFiltrada (ver nota acima) =====
   const caiuHoje = mesaFiltrada.filter(l => l._aba !== 'fechou' && l._aba !== 'recuperar'
@@ -979,7 +987,7 @@ export default function RevisaoIARetroativo({ setPage }) {
     && (l._aba === 'hoje' || l._aba === 'represado')).length
   // "Atrasado" = na fila sem ninguém encostar há 48h+. É o número que se cobra.
   const parados48 = mesaFiltrada.filter(l => (l._aba === 'hoje' || l._aba === 'represado') && (l._h ?? 0) >= 48).length
-  const naMesa = conta('hoje') + conta('represado') + conta('contato') + conta('retomar')
+  const naMesa = conta('hoje') + conta('represado') + conta('contato') + conta('negociacao') + conta('retomar')
   const pctDia = caiuHoje > 0 ? Math.round(100 * Math.min(falouHoje, caiuHoje) / caiuHoje) : 0
   const periodoRotulo = (PERIODOS.find(p => p[0] === periodo) || [])[1] || ''
   const filtroLigado = periodo !== 'tudo'
@@ -1359,6 +1367,20 @@ export default function RevisaoIARetroativo({ setPage }) {
           {PERIODOS.map(([v, l]) => <option key={v} value={v}>📅 {l}</option>)}
         </select>
       </div>
+      {aba === 'negociacao' && !buscaAtiva && (() => {
+        const neg = mesaFiltrada.filter(l => l._aba === 'negociacao')
+        const venc = neg.filter(l => tabMap[l.id]?.situacao === 'negociacao_vencida').length
+        const op = [['todas', 'Todas', neg.length, cores.azul], ['vencidas', '⏰ Vencidas (+3 dias)', venc, cores.perigo], ['prazo', 'No prazo', neg.length - venc, cores.ok]]
+        return (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '4px 0 10px' }}>
+            {op.map(([k, rot, n, cor]) => (
+              <button key={k} onClick={() => setNegFiltro(k)} style={{ padding: '7px 12px', borderRadius: 999, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13,
+                fontWeight: negFiltro === k ? 800 : 600, border: `1.5px solid ${negFiltro === k ? cor : '#e2e8f0'}`, background: negFiltro === k ? cor + '1a' : '#fff', color: negFiltro === k ? cor : cores.texto }}>
+                {rot} <b style={{ color: cor, marginLeft: 4 }}>{n}</b>
+              </button>))}
+            <span style={{ fontSize: 12, color: cores.suave }}>O período vale pela data em que marcou "Em negociação". Vencida = mais de 3 dias sem virar venda: marque de novo.</span>
+          </div>)
+      })()}
 
       {/* Busca ignora o período e as abas — a tela diz isso em vez de deixar a
           pessoa achar que o filtro quebrou. */}
@@ -1426,7 +1448,7 @@ export default function RevisaoIARetroativo({ setPage }) {
                   const t = tabMap[l.id]
                   if (!t) return null
                   if (t.situacao === 'pendente' && tabResumo?.inicio && t.dia >= tabResumo.inicio
-                      && ['hoje', 'represado', 'contato', 'retomar'].includes(l._aba)) {
+                      && ['hoje', 'represado', 'contato', 'negociacao', 'retomar'].includes(l._aba)) {
                     // 01/12/2026 (Bruno): conta 24h a partir de quando o lead chegou
                     const h = horasDe(l.entregue_vendedora_em) ?? 0
                     // 04/12/2026 (Bruno): antes de 12h o lead é Novo, não pendente — sem selo
@@ -1435,6 +1457,7 @@ export default function RevisaoIARetroativo({ setPage }) {
                       ? <span style={ui.pill(cores.perigo)}>⛔ sem tabulação há +{HORAS_TRAVA}h</span>
                       : <span style={ui.pill(cores.alerta)}>⏰ tabular em até {HORAS_TRAVA - h}h</span>
                   }
+                  if (t.atual === 'negociacao' && t.situacao === 'negociacao_vencida') return <span style={ui.pill(cores.perigo)}>⏰ negociação vencida (+3 dias) · marque de novo</span>
                   if (t.atual === 'negociacao') return <span style={ui.pill(cores.azul)}>🤝 em negociação{t.tab_em ? ` desde ${new Date(t.tab_em).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' })}` : ''}</span>
                   if (t.atual === 'nao_quis') return <span style={ui.pill('#b45309')}>🙅 {rotMotivoNaoQuis(t.motivo)}</span>
                   if (t.atual === 'homem') return <span style={ui.pill(cores.suave)}>👤 é homem · reposição pedida</span>
@@ -1538,7 +1561,7 @@ export default function RevisaoIARetroativo({ setPage }) {
             )}
 
             {/* ===== abas de trabalho: mensagem + ações ===== */}
-            {['hoje', 'represado', 'contato', 'retomar'].includes(l._aba) && (
+            {['hoje', 'represado', 'contato', 'negociacao', 'retomar'].includes(l._aba) && (
               <>
                 <div style={s.msgBox}>
                   <div style={s.blocoTit}>
@@ -1602,8 +1625,8 @@ export default function RevisaoIARetroativo({ setPage }) {
                 {/* 26/11/2026 (Bruno): WhatsApp ao lado do "Fechou!" — libera espaço na linha de cima */}
                 <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
                   {linkWhats(telNovo[l.id] || l.tel, msg) && (
-                    <a style={{ ...s.btnPegar, flex: '0 1 240px', padding: '12px 16px' }} href={linkWhats(telNovo[l.id] || l.tel, msg)} target="_blank" rel="noreferrer"
-                      onClick={() => { if (l.vend_status !== 'contato') marcar(l, 'pegar') }}>
+                    // 09/12/2026 (Bruno): WhatsApp so abre a conversa com a cliente. Nao e tabulacao e nao muda o status do lead.
+                    <a style={{ ...s.btnPegar, flex: '0 1 240px', padding: '12px 16px' }} href={linkWhats(telNovo[l.id] || l.tel, msg)} target="_blank" rel="noreferrer">
                       💬 WhatsApp
                     </a>
                   )}
@@ -1616,7 +1639,7 @@ export default function RevisaoIARetroativo({ setPage }) {
             )}
 
             {/* abas de leitura: só a ficha */}
-            {!['hoje', 'represado', 'contato', 'retomar'].includes(l._aba) && (
+            {!['hoje', 'represado', 'contato', 'negociacao', 'retomar'].includes(l._aba) && (
               <div style={s.acoes}>
                 {/* 26/10 (Bruno) — A ABA "TELEFONE ERRADO" ERA BECO SEM SAÍDA. Caso:
                     Francine Paiva (429.670.428-11) — marcada tel errado, acharam o número,
