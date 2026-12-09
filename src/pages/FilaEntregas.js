@@ -212,18 +212,10 @@ export default function FilaEntregas() {
     }
     setSalvandoDevolucao(true)
     try {
-      const ANON = process.env.REACT_APP_SUPABASE_ANON_KEY || (await supabase.auth.getSession()).data.session?.access_token
-      const r = await fetch('https://sdqslzpfbazehqcvibjy.supabase.co/functions/v1/gerar-contratos-zapsign/devolver-reemissao', {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${ANON}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          cliente_id: devolvendo.cliente.id,
-          motivo: motivoDevolucao.trim(),
-          analista_id: profile.id
-        })
-      })
-      const j = await r.json()
-      if (!j.ok) { alert('Erro: ' + (j.error || 'falhou')); setSalvandoDevolucao(false); return }
+      // 09/12/2026 (Bruno): cancela o contrato errado e devolve o MESMO cadastro para a vendedora corrigir
+      // (antes ia direto para a Fila de digitacao e a vendedora nem via o motivo).
+      const { data: j, error } = await supabase.rpc('analista_devolver_para_correcao', { p_cliente_id: devolvendo.cliente.id, p_motivo: motivoDevolucao.trim() })
+      if (error || !j?.ok) { alert('Erro: ' + (error?.message || j?.erro || 'falhou')); setSalvandoDevolucao(false); return }
       setDevolvendo(null)
       setMotivoDevolucao('')
       await fetchFila()
@@ -769,13 +761,13 @@ export default function FilaEntregas() {
       {devolvendo && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.05)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}>
           <div style={{ background: '#ffffff', padding: 24, borderRadius: 12, width: '90%', maxWidth: 500 }}>
-            <div style={{ fontSize: 18, fontWeight: 500, marginBottom: 6 }}>↩️ Devolver pra reemissão</div>
+            <div style={{ fontSize: 18, fontWeight: 500, marginBottom: 6 }}>↩️ Devolver para correção</div>
             <div style={{ fontSize: 13, color: '#5b6b84', marginBottom: 14 }}>Cliente: <strong>{devolvendo.cliente.nome}</strong></div>
             <label style={{ fontSize: 12, color: '#0f172a', fontWeight: 500, marginBottom: 4, display: 'block' }}>Motivo da devolução *</label>
-            <textarea rows={3} value={motivoDevolucao} onChange={e => setMotivoDevolucao(e.target.value)} placeholder="Ex: Documento ilegível, RG vencido, foto em ângulo errado..."
+            <textarea rows={3} value={motivoDevolucao} onChange={e => setMotivoDevolucao(e.target.value)} placeholder="Ex: RG errado no contrato, nome com erro, endereço errado..."
               style={{ width: '100%', padding: 10, fontSize: 13, border: '0.5px solid rgba(0,0,0,0.45)', borderRadius: 8, fontFamily: 'inherit', resize: 'vertical', outline: 'none', marginBottom: 14, boxSizing: 'border-box' }} />
             <div style={{ background: 'rgba(251,191,36,.12)', padding: 10, borderRadius: 6, fontSize: 11, color: '#b45309', marginBottom: 14 }}>
-              ⚠️ Cliente vai voltar pra fila de emissão. Vendedora será notificada e tem 24h pra reabordar.
+              ⚠️ O contrato atual é cancelado e o cadastro volta para a vendedora, com este motivo. Ela corrige os dados (ex.: RG) no mesmo cadastro e pede o contrato novo, que sai sozinho. Não precisa cancelar o cliente nem cadastrar de novo.
             </div>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
               <button onClick={() => setDevolvendo(null)} disabled={salvandoDevolucao} style={{ padding: '8px 14px', background: '#e2e8f0', color: '#5b6b84', border: 'none', borderRadius: 7, fontSize: 13, cursor: 'pointer' }}>Cancelar</button>
