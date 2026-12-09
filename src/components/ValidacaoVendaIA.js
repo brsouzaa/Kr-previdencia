@@ -198,92 +198,25 @@ export function classificarResultado(res, empresa) {
     passos: [{ t: 'Chame o supervisor e mostre esta tela.' }] };
 }
 
-export function CartaoResultado({ res, empresa, dnBebe, perfilNome, onIr }) {
-  const c = classificarResultado(res, empresa);
-  const [copiado, setCopiado] = useState('');
-  if (!c) return null;
-  const n = NIVEL[c.nivel];
-  const docs = docsDaIA(res);
-  const alertas = Array.isArray(res?.analise?.alertas_advogada) ? res.analise.alertas_advogada : [];
-  const copiar = async (slot, d) => {
-    const of = certidaoOutroFilho(d, dnBebe);
-    const txt = of
-      ? `Oi! Tudo bem? 😊\n\nA certidão que você me mandou não é a do bebê deste pedido${of.nascAnexado ? ` (é de uma criança nascida em ${of.nascAnexado})` : ''}.\n\nPra seguir com o seu pedido, preciso da certidão de nascimento ${of.dn ? `do bebê que nasceu em ${of.dn}` : 'do bebê deste pedido'} — foto ou PDF da certidão inteira.\n\nAssim que chegar, já dou andamento! 💛`
-      : `Oi! Tudo bem? 😊\n\nPra seguir com o seu pedido, preciso que você me mande ${PEDIR_CLIENTE[slot] || 'o documento certo'}.\n\nAssim que chegar, já dou andamento! 💛`;
-    try { await navigator.clipboard.writeText(txt); setCopiado(slot); setTimeout(() => setCopiado(''), 2500); } catch (_e) { window.prompt('Copie a mensagem:', txt); }
-  };
-  const btnP = { background: C.navy, color: '#fff', border: 'none', borderRadius: 8, padding: '7px 12px', fontWeight: 700, cursor: 'pointer', fontSize: 13, fontFamily: 'inherit' };
-  const btnS = { background: '#fff', color: C.ok, border: `1px solid ${C.ok}`, borderRadius: 8, padding: '7px 12px', fontWeight: 700, cursor: 'pointer', fontSize: 13, fontFamily: 'inherit' };
+// 09/12/2026 (Bruno): resultado EXATAMENTE como era antes de 02/12 (quadro PENDENTE / REPROVADO / APROVADO).
+export function CartaoResultado({ res }) {
+  if (!res) return null;
+  const cor = res?.resultado === 'aprovado' ? [C.ok, C.okBg] : res?.resultado === 'reprovado' ? [C.bad, C.badBg] : [C.warn, C.warnBg];
+  const titulo = { aprovado: '✅ APROVADO pela I.A', reprovado: '⛔ REPROVADO pela I.A', pendente: '⚠️ PENDENTE', erro: '⚠️ NÃO FOI POSSÍVEL VALIDAR' };
   return (
-    <div style={{ marginTop: 14, background: '#fff', border: `1px solid ${C.line}`, borderLeft: `6px solid ${n.cor}`, borderRadius: 14, padding: 16 }}>
-      <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-        <div style={{ width: 44, height: 44, borderRadius: 12, background: n.fundo, display: 'grid', placeItems: 'center', fontSize: 22, flex: '0 0 44px' }}>{c.icone}</div>
-        <div style={{ minWidth: 0 }}>
-          <div style={{ fontWeight: 900, fontSize: 18, color: C.ink, lineHeight: 1.2 }}>{c.titulo}</div>
-          <span style={{ display: 'inline-block', marginTop: 4, background: n.fundo, color: n.cor, fontWeight: 800, fontSize: 12, borderRadius: 999, padding: '2px 10px' }}>{n.selo}</span>
-        </div>
-      </div>
-      <div style={{ marginTop: 10, fontSize: 14.5, color: C.ink }}>{c.aconteceu}</div>
-      {(c.lista || []).length > 0 && <ul style={{ margin: '6px 0 0 18px', padding: 0, fontSize: 14 }}>{c.lista.map((x, i) => <li key={i}>{x}</li>)}</ul>}
-
-      {docs.length > 0 && (
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
-          {docs.map((d, i) => { const ruim = d.confere === false || d.legivel === false; const s = slotDoCampo(d.campo);
-            return <span key={i} style={{ fontSize: 12, fontWeight: 700, borderRadius: 999, padding: '3px 10px', background: ruim ? '#FDF0EF' : '#ECFDF3', color: ruim ? '#b42318' : '#15803d' }}>{ruim ? '✗' : '✓'} {NOME_CURTO[s] || limpaCampo(d.campo)}</span>; })}
-        </div>)}
-
-      {(c.trocar || []).map((d, i) => {
-        const info = (d.slot && DOC[d.slot]) || { t: limpaCampo(d.campo), d: '' };
-        const ilegivel = d.legivel === false && d.confere !== false;
-        const of = certidaoOutroFilho(d, dnBebe);
-        const porque = String(d.observacao || '').trim();
-        const rot = (cor) => ({ color: cor, fontWeight: 800, fontSize: 12.5 });
-        const txt = { marginTop: 2, overflowWrap: 'anywhere' };
-        return (
-          <div key={i} style={{ background: C.paper, borderRadius: 10, padding: 12, marginTop: 10 }}>
-            <div style={{ fontWeight: 800 }}>📄 {info.t}</div>
-            {/* 03/12/2026 (Bruno): uma informacao por linha, para o vendedor ler sem esforco */}
-            <div style={{ display: 'grid', gap: 8, marginTop: 8, fontSize: 13.5, lineHeight: 1.45 }}>
-              <div><div style={rot('#b42318')}>Você anexou:</div><div style={txt}>{ilegivel ? 'um arquivo difícil de ler' : (d.identificado_como || 'outro documento')}</div></div>
-              {porque && <div><div style={rot('#b45309')}>O que está errado:</div><div style={txt}>{porque}</div></div>}
-              <div><div style={rot('#15803d')}>O certo é:</div><div style={txt}>{ilegivel ? 'o mesmo documento, em foto ou PDF nítido e inteiro'
-                : of ? <>a certidão {of.dn ? <>do filho nascido em <b>{of.dn}</b> (o da ficha)</> : 'do filho deste pedido'} — foto ou PDF da certidão inteira. Peça essa certidão para a cliente.</>
-                : (info.d || info.t)}</div></div>
-            </div>
-            <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-              {d.slot && onIr && <button type="button" style={btnP} onClick={() => onIr('slot', d.slot)}>Trocar este arquivo</button>}
-              {d.slot && <button type="button" style={btnS} onClick={() => copiar(d.slot, d)}>{copiado === d.slot ? '✓ Mensagem copiada' : '💬 Copiar mensagem para a cliente'}</button>}
-            </div>
-          </div>);
-      })}
-
-      {c.passos.length > 0 && (
-        <div style={{ marginTop: 12 }}>
-          <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: '.06em', textTransform: 'uppercase', color: C.muted, marginBottom: 6 }}>O que fazer</div>
-          {c.passos.map((p, i) => (
-            <div key={i} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginTop: i ? 6 : 0 }}>
-              <span style={{ flex: '0 0 22px', height: 22, borderRadius: 999, background: n.fundo, color: n.cor, fontWeight: 900, fontSize: 12, display: 'grid', placeItems: 'center' }}>{i + 1}</span>
-              <div style={{ flex: 1, minWidth: 0, paddingTop: 1 }}>{p.t}
-                {p.acao && onIr && <button type="button" style={{ ...btnP, marginLeft: 8, padding: '3px 10px', fontSize: 12 }} onClick={() => onIr(p.acao, p.slot)}>{p.acao === 'pergunta' ? 'Responder agora' : 'Ir para os anexos'}</button>}
-              </div>
-            </div>))}
-        </div>)}
-
-      {(dnBebe || perfilNome) && <div style={{ marginTop: 12, fontSize: 12, color: C.muted }}>{dnBebe ? <>Filho analisado: nascido em <b>{fmtDia(dnBebe)}</b></> : null}{dnBebe && perfilNome ? ' · ' : ''}{perfilNome ? <>Perfil: {perfilNome}</> : null}</div>}
-
-      {(res.resumo || (res.motivos || []).length > 0 || alertas.length > 0 || docs.length > 0) && (
-        <details style={{ marginTop: 10 }}>
-          <summary style={{ cursor: 'pointer', color: C.muted, fontSize: 13 }}>Ver detalhes da I.A (para supervisor e advogada)</summary>
-          <div style={{ fontSize: 12.5, color: C.muted, marginTop: 6 }}>
-            {res.resumo && <div style={{ marginBottom: 6 }}>{res.resumo}</div>}
-            {(res.motivos || []).length > 0 && <ul style={{ margin: '0 0 6px 18px', padding: 0 }}>{res.motivos.map((m, i) => <li key={i}>{m}</li>)}</ul>}
-            {alertas.length > 0 && <><b>Para a advogada:</b><ul style={{ margin: '2px 0 6px 18px', padding: 0 }}>{alertas.map((a, i) => <li key={i}>{a}</li>)}</ul></>}
-            {docs.length > 0 && <><b>O que a I.A conferiu:</b><ul style={{ margin: '2px 0 0 18px', padding: 0 }}>
-              {docs.map((d, i) => <li key={'d' + i}>{d.confere ? '✅' : '❌'} <b>{d.campo}</b>: {d.identificado_como}{d.observacao ? ' — ' + d.observacao : ''}</li>)}
-              {(res.analise?.checagens || []).map((k, i) => <li key={'c' + i}>{k.ok ? '✅' : '❌'} {k.item}{k.detalhe ? ' — ' + k.detalhe : ''}</li>)}</ul></>}
-          </div>
+    <div style={{ marginTop: 14, border: `1.5px solid ${cor[0]}`, background: cor[1], borderRadius: 12, padding: 12 }}>
+      <div style={{ fontWeight: 900, color: cor[0], fontSize: 16 }}>{titulo[res.resultado] || res.resultado}</div>
+      {res.resumo && <div style={{ margin: '6px 0' }}>{res.resumo}</div>}
+      {(res.motivos || []).length > 0 && <ul style={{ margin: '6px 0 6px 18px', padding: 0 }}>{res.motivos.map((m, i) => <li key={i}>{m}</li>)}</ul>}
+      <div style={{ fontWeight: 700, marginTop: 6 }}>{res.orientacao}</div>
+      {res.resultado === 'reprovado' && <div style={{ marginTop: 6, fontWeight: 800, color: C.bad }}>Procure o seu supervisor antes de falar qualquer coisa com a cliente.</div>}
+      {Array.isArray(res.analise?.documentos) && res.analise.documentos.length > 0 && (
+        <details style={{ marginTop: 8 }}><summary style={{ cursor: 'pointer' }}>Ver o que a I.A conferiu</summary>
+          <ul style={{ margin: '6px 0 0 18px', padding: 0, fontSize: 13 }}>
+            {res.analise.documentos.map((d, i) => <li key={'d' + i}>{d.confere ? '✅' : '❌'} <b>{d.campo}</b>: {d.identificado_como}{d.observacao ? ' — ' + d.observacao : ''}</li>)}
+            {(res.analise.checagens || []).map((c, i) => <li key={'c' + i}>{c.ok ? '✅' : '❌'} {c.item}{c.detalhe ? ' — ' + c.detalhe : ''}</li>)}
+          </ul>
         </details>)}
-      <div style={{ marginTop: 8, fontSize: 11, color: '#94a3b8' }}>Resultado da I.A: {res.resultado}{res._em ? ` · validado em ${new Date(res._em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}</div>
     </div>
   );
 }
