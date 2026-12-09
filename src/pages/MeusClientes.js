@@ -119,6 +119,9 @@ export default function MeusClientes({ onAbrirNovo }) {
   const [reemitindoId, setReemitindoId] = useState(null)
   // 18/11/2026 (Bruno): pop-up da reemissao — mesmo advogado ou um dos disponiveis. { c, carregando, anterior, opcoes, escolha, erro }
   const [popReemitir, setPopReemitir] = useState(null)
+  // 09/12/2026 (Bruno): devolvido para correcao -> a vendedora corrige os dados no MESMO cadastro e pede o contrato novo
+  const [corrigindo, setCorrigindo] = useState(null)   // { id, campos }
+  const [salvandoCorrecao, setSalvandoCorrecao] = useState(false)
   const [editandoDocsId, setEditandoDocsId] = useState(null)
 
   const fetchClientes = useCallback(async () => {
@@ -230,32 +233,36 @@ export default function MeusClientes({ onAbrirNovo }) {
     else fetchClientes()
   }
 
-  // Devolvido pra reemissão → volta pra aguardando_emissao (igual fluxo de expirado)
-  async function refazer(c) {
-    if (!window.confirm(`Reiniciar fluxo de ${c.nome}?\nVai voltar pra fila da supervisão emitir um novo contrato.`)) return
-    setReemitindoId(c.id)
-    try {
-      const { error } = await supabase.from('clientes').update({
-        status: 'aguardando_emissao',
-        contrato_producao_id: null, lote_id: null, advogado_id: null,
-        zapsign_token: null, link_assinatura: null,
-        emitido_por: null, emitido_em: null,
-        bloqueado_por: null, bloqueado_em: null,
-        motivo_devolucao: null, devolvido_por: null, devolvido_em: null,
-      }).eq('id', c.id)
-      if (error) {
-        if (error.code === '23505') {
-          alert('Já existe um cadastro ativo (aguardando ou emitido) com este CPF.')
-        } else { throw error }
-        setReemitindoId(null); return
-      }
-      await fetchClientes()
-      alert('✅ Cliente de volta na fila da supervisão.')
-    } catch (err) {
-      alert('Erro: ' + (err.message || err.toString()))
-    }
-    setReemitindoId(null)
+  // 09/12/2026 (Bruno): DEVOLVIDO PARA CORRECAO. O contrato com erro ja foi cancelado pela analista.
+  // A vendedora corrige os dados aqui e pede o contrato novo (mesmo pop-up do "Solicitar nova emissao"; sai sozinho).
+  const CAMPOS_CORRECAO = [['nome', 'Nome completo'], ['rg', 'RG'], ['email', 'E-mail'], ['telefone', 'Telefone'],
+    ['cep', 'CEP'], ['rua', 'Rua'], ['numero', 'Número'], ['bairro', 'Bairro'], ['cidade', 'Cidade'], ['uf', 'UF']]
+  function abrirCorrecao(c) {
+    if (corrigindo?.id === c.id) { setCorrigindo(null); return }
+    setCorrigindo({ id: c.id, campos: Object.fromEntries(CAMPOS_CORRECAO.map(([k]) => [k, c[k] ?? ''])) })
   }
+  async function salvarCorrecaoEPedir(c) {
+    const f = corrigindo?.id === c.id ? corrigindo.campos : null
+    if (f) {
+      if (!String(f.nome || '').trim() || !String(f.rg || '').trim()) { alert('Nome e RG são obrigatórios.'); return }
+      setSalvandoCorrecao(true)
+      const novos = {
+        nome: String(f.nome).toUpperCase().trim(), rg: String(f.rg).trim(), email: String(f.email || '').trim().toLowerCase(),
+        telefone: String(f.telefone || '').replace(/\D/g, ''), cep: String(f.cep || '').replace(/\D/g, ''),
+        rua: String(f.rua || '').trim(), numero: String(f.numero || '').trim(), bairro: String(f.bairro || '').trim(),
+        cidade: String(f.cidade || '').trim(), uf: String(f.uf || '').toUpperCase().trim().slice(0, 2),
+      }
+      const { error } = await supabase.from('clientes').update(novos).eq('id', c.id)
+      setSalvandoCorrecao(false)
+      if (error) { alert('Erro ao salvar: ' + error.message); return }
+      setCorrigindo(null)
+      await fetchClientes()
+      c = { ...c, ...novos }
+    }
+    abrirReemitir(c)   // escolhe o advogado e pede o contrato novo
+  }
+
+  // 09/12/2026: o antigo "Reiniciar fluxo" (refazer) saiu: o devolvido agora corrige os dados e pede o contrato novo acima.
 
   // 18/11/2026 (Bruno): "Solicitar nova emissao" (expirado; desde 24/11 tambem cancelado) abre um pop-up: fica com o mesmo advogado ou troca
   // por um dos disponiveis (mesma lista do Novo cliente). O contrato novo sai SOZINHO (trg_emissao_automatica_time),
@@ -488,11 +495,26 @@ export default function MeusClientes({ onAbrirNovo }) {
                 ) : (
                   <>
                     <div style={{ fontSize: 11, color: '#5b6b84', marginBottom: 8 }}>
-                      O bônus desse cliente foi descontado. O contrato precisa ser refeito — clique abaixo pra mandar pra supervisão emitir novamente. <strong>O novo contrato vai pra outro advogado da fila.</strong> Quando o cliente assinar de novo, o bônus volta.
+                      O bônus desse cliente foi descontado. O contrato com erro já foi cancelado. <strong>Corrija os dados abaixo</strong> e peça o contrato novo — ele sai sozinho para a cliente assinar. Não precisa cadastrar de novo.
                     </div>
-                    <button onClick={() => refazer(c)} disabled={reemitindoId === c.id}
-                      style={{ width: '100%', padding: '10px', background: reemitindoId === c.id ? '#64748b' : '#f87171', color: '#232a37', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 500, cursor: reemitindoId === c.id ? 'not-allowed' : 'pointer' }}>
-                      {reemitindoId === c.id ? '⏳ Processando...' : '🔄 Reiniciar fluxo'}
+                    <button onClick={() => abrirCorrecao(c)}
+                      style={{ width: '100%', padding: '10px', background: '#ffffff', color: '#dc2626', border: '1px solid #f87171', borderRadius: 8, fontSize: 13, fontWeight: 500, cursor: 'pointer', marginBottom: 6 }}>
+                      ✏️ {corrigindo?.id === c.id ? 'Fechar correção' : 'Corrigir dados do contrato'}
+                    </button>
+                    {corrigindo?.id === c.id && (
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 8, margin: '4px 0 8px', padding: 10, background: '#ffffff', borderRadius: 8 }}>
+                        {CAMPOS_CORRECAO.map(([k, rot]) => (
+                          <label key={k} style={{ fontSize: 11, color: '#5b6b84', display: 'grid', gap: 3, minWidth: 0, gridColumn: k === 'nome' || k === 'rua' ? '1 / -1' : undefined }}>
+                            {rot}
+                            <input value={corrigindo.campos[k] ?? ''} onChange={e => { const v = e.target.value; setCorrigindo(x => ({ ...x, campos: { ...x.campos, [k]: v } })) }}
+                              style={{ padding: '7px 9px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 13, fontFamily: 'inherit', width: '100%', minWidth: 0, boxSizing: 'border-box' }} />
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                    <button onClick={() => salvarCorrecaoEPedir(c)} disabled={reemitindoId === c.id || salvandoCorrecao}
+                      style={{ width: '100%', padding: '10px', background: reemitindoId === c.id || salvandoCorrecao ? '#64748b' : '#34d399', color: '#232a37', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 500, cursor: 'pointer' }}>
+                      {salvandoCorrecao ? '⏳ Salvando...' : reemitindoId === c.id ? '⏳ Processando...' : (corrigindo?.id === c.id ? '💾 Salvar correção e pedir contrato novo' : '📄 Pedir contrato novo')}
                     </button>
                   </>
                 )}
