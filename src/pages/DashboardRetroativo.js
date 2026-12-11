@@ -73,7 +73,7 @@ export default function DashboardRetroativo() {
     const pg = eq.pagos || {}
     const receita = Number(pg.receita || 0)
     const variaveis = Number(pg.comissoes || 0) + Number(pg.fabio || 0) + Number(pg.prevsempre || 0) + receita * imp
-    const fixo = Number(eq.custo_fixo || 0)
+    const fixo = Number(eq.custo_fixo || 0) + Number(eq.custo_avulso || 0)   // 11/12: + contas avulsas do mês (igual ao Equilíbrio)
     return { receita, variaveis, fixo, lucro: receita - variaveis - fixo, qtd: Number(pg.qtd || 0), previsto: eq.previsto || {} }
   }, [eq])
 

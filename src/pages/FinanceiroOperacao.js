@@ -53,6 +53,8 @@ export function Equilibrio() {
 
   const carregar = useCallback(async () => {
     setErro('')
+    // 11/12/2026 (Bruno): os custos fixos viram contas do mês (aba Contas) — o banco só cria o que falta e nunca para mês passado
+    try { await supabase.rpc('fin_contas_gerar', { p_mes: mes }) } catch (_) { /* segue: o equilíbrio carrega igual */ }
     const { data, error } = await supabase.rpc('fin_equilibrio', { p_mes: mes })
     if (error) { setErro(error.message); setD({}); return }
     setD(data || {})
@@ -70,7 +72,9 @@ export function Equilibrio() {
     const margens = times.map(t => t.margem)
     const piorMargem = margens.length ? Math.min(...margens) : 0
     const melhorMargem = margens.length ? Math.max(...margens) : 0
-    const fixo = Number(d.custo_fixo || 0)
+    const fixoSo = Number(d.custo_fixo || 0)
+    const avulso = Number(d.custo_avulso || 0)   // 11/12: contas avulsas lançadas no mês (aba Contas)
+    const fixo = fixoSo + avulso                  // custo do mês = fixos + avulsas
     const pg = d.pagos || {}
     const qtd = Number(pg.qtd || 0)
     const receita = Number(pg.receita || 0)
@@ -90,7 +94,15 @@ export function Equilibrio() {
     const alvo = eqReal || eqMax
     const faltam = alvo != null ? Math.max(0, alvo - qtd) : null
     const comInad = n => (n != null && taxa != null && taxa < 1 ? Math.ceil(n / (1 - taxa)) : null)
-    return { p, imp, times, fixo, qtd, receita, imposto, variaveis, lucro, margemReal, taxa, taxaReal, vencidos, eqMin, eqMax, eqReal, faltam, comInad, pg }
+    // 11/12/2026 (Bruno): caixa do mês — só conta, sem palpite: o que entrou, o que saiu, o que falta pagar e receber
+    const ct = d.contas || {}
+    const entrou = receita - Number(pg.prevsempre || 0)                  // PrevSempre já chega sem os R$ 100 da Maithe
+    const prevQtd = Number(d.previsto?.qtd || 0)
+    const esperadoQtd = prevQtd * (1 - (taxa || 0))                        // previsto x (1 - inadimplência)
+    const margemUso = margemReal && margemReal > 0 ? margemReal : piorMargem // sobra por contrato (real do mês; sem pago ainda = pior caso)
+    const sobraPrevista = lucro + esperadoQtd * margemUso
+    return { p, imp, times, fixo, fixoSo, avulso, qtd, receita, imposto, variaveis, lucro, margemReal, taxa, taxaReal, vencidos, eqMin, eqMax, eqReal, faltam, comInad, pg,
+      ct, entrou, prevQtd, esperadoQtd, margemUso, sobraPrevista }
   }, [d])
 
   async function salvarCusto(c) {
@@ -129,8 +141,28 @@ export function Equilibrio() {
         <span style={{ fontSize: 12.5, color: CINZA }}>Custo do mês de competência · contratos pagos = marcados "Cliente pagou" no Acompanhamento dentro do mês.</span>
       </div>
 
+      {/* 11/12/2026 (Bruno): caixa do mês — entrou, saiu, falta pagar, falta receber e quanto deve sobrar */}
+      <div style={caixa}>
+        <div style={{ ...rotulo, marginBottom: 10 }}>💰 Caixa de {nomeMes}</div>
+        <div className="dc-kpis" style={{ marginBottom: 0 }}>
+          <Kpi t="Entrou" v={reais0(c.entrou)} s={`${c.qtd} contratos pagos (líquido)`} cor={VERDE} />
+          <Kpi t="Saiu" v={reais0(c.ct.pago)} s={`${c.ct.qtd_pago || 0} de ${c.ct.qtd || 0} contas pagas`} cor={AZUL} />
+          <Kpi t="Falta pagar" v={reais0(c.ct.a_pagar)}
+            s={Number(c.ct.qtd_vencidas || 0) > 0 ? `${c.ct.qtd_vencidas} vencida(s): ${reais0(c.ct.vencidas)}` : (Number(c.ct.sem_vencimento || 0) > 0 ? `${c.ct.sem_vencimento} sem data de vencimento` : 'nada vencido')}
+            cor={Number(c.ct.qtd_vencidas || 0) > 0 ? VERMELHO : LARANJA} />
+          <Kpi t="Falta receber" v={reais0(c.esperadoQtd * Number(c.p.honorario || 0))}
+            s={`${c.prevQtd} no prazo · espera ${Math.floor(c.esperadoQtd)} com ${c.taxa == null ? 0 : Math.round(c.taxa * 100)}% de inadimplência`} cor={AZUL} />
+          <Kpi t="Deve sobrar no mês" v={reais0(c.sobraPrevista)} s="se a inadimplência se mantiver" cor={c.sobraPrevista >= 0 ? VERDE : VERMELHO} />
+        </div>
+        <div style={{ fontSize: 12, color: CINZA, marginTop: 8 }}>
+          Conta: resultado até agora {reais0(c.lucro)} + {Math.floor(c.esperadoQtd)} contratos esperados × {reais0(c.margemUso)} de sobra por contrato
+          {c.margemReal && c.margemReal > 0 ? ' (média real do mês)' : ' (pior caso)'} = {reais0(c.sobraPrevista)}.
+          As contas do mês são marcadas como pagas na aba 📑 Contas.
+        </div>
+      </div>
+
       <div className="dc-kpis" style={{ marginBottom: 0 }}>
-        <Kpi t="Custo fixo do mês" v={reais0(c.fixo)} s={`${(d.custos || []).length} itens`} cor={LARANJA} />
+        <Kpi t="Custo do mês" v={reais0(c.fixo)} s={`${(d.custos || []).length} fixos${c.avulso ? ` + ${reais0(c.avulso)} avulsos` : ''}`} cor={LARANJA} />
         <Kpi t="Contratos pagos" v={c.qtd} s={reais0(c.receita) + ' recebidos'} cor={AZUL} />
         <Kpi t={c.lucro >= 0 ? 'Lucro do mês' : 'Falta cobrir'} v={reais0(Math.abs(c.lucro))} s={c.lucro >= 0 ? 'já pagou o fixo' : 'para empatar o mês'} cor={c.lucro >= 0 ? VERDE : VERMELHO} />
         <Kpi t="Faltam para empatar" v={c.faltam == null ? '—' : `${c.faltam} contratos`} s={c.eqReal ? 'pela margem real do mês' : 'no pior caso (time de R$500)'} cor={c.faltam ? VERMELHO : VERDE} />
@@ -171,7 +203,7 @@ export function Equilibrio() {
         <div style={{ ...rotulo, marginBottom: 8 }}>Quanto sobra de cada contrato pago</div>
         <div className="dc-tabela-wrap" style={{ border: 'none' }}>
           <table className="dc-tabela">
-            <thead><tr><th>Time</th><th style={{ textAlign: 'right' }}>Honorário</th><th style={{ textAlign: 'right' }}>Imposto</th><th style={{ textAlign: 'right' }}>Comissão</th><th style={{ textAlign: 'right' }}>Fábio</th><th style={{ textAlign: 'right' }}>PrevSempre</th><th style={{ textAlign: 'right' }}>Sobra</th></tr></thead>
+            <thead><tr><th>Time</th><th style={{ textAlign: 'right' }}>Honorário</th><th style={{ textAlign: 'right' }}>Imposto</th><th style={{ textAlign: 'right' }}>Comissão</th><th style={{ textAlign: 'right' }}>Fábio</th><th style={{ textAlign: 'right' }}>PrevSempre (Maithe)</th><th style={{ textAlign: 'right' }}>Sobra</th></tr></thead>
             <tbody>
               {c.times.map(t => (
                 <tr key={t.chave}>
@@ -197,9 +229,9 @@ export function Equilibrio() {
             <span>Recebido: <b>{reais(c.receita)}</b></span>
             <span>Comissões: <b>{reais(c.pg.comissoes)}</b></span>
             <span>Fábio: <b>{reais(c.pg.fabio)}</b></span>
-            <span>PrevSempre: <b>{reais(c.pg.prevsempre)}</b> ({c.pg.prevsempre_qtd})</span>
+            <span>Desconto PrevSempre (Maithe): <b>{reais(c.pg.prevsempre)}</b> ({c.pg.prevsempre_qtd} × {reais0(c.p.prevsempre_taxa)})</span>
             <span>Imposto: <b>{reais(c.imposto)}</b></span>
-            <span>Custo fixo: <b>{reais(c.fixo)}</b></span>
+            <span>Custo do mês: <b>{reais(c.fixo)}</b></span>
             <span style={{ color: c.lucro >= 0 ? VERDE : VERMELHO }}>Resultado: <b>{reais(c.lucro)}</b></span>
             {c.pg.sem_regra > 0 && <span style={{ color: LARANJA }}>{c.pg.sem_regra} pago(s) sem regra de comissão (RT / sem time)</span>}
           </div>
@@ -208,21 +240,22 @@ export function Equilibrio() {
 
       <div style={caixa}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
-          <div style={rotulo}>Custos fixos · {nomeMes} · {reais(c.fixo)}</div>
-          <button className="dc-btn dc-btn-ok" onClick={() => setEditando({ nome: '', categoria: 'folha', valor: '', inicio: mes, fim: '', obs: '' })}>➕ Novo custo</button>
+          <div style={rotulo}>Custos fixos · {nomeMes} · {reais(c.fixoSo)}</div>
+          <button className="dc-btn dc-btn-ok" onClick={() => setEditando({ nome: '', categoria: 'folha', valor: '', inicio: mes, fim: '', obs: '', dia_vencimento: '' })}>➕ Novo custo</button>
         </div>
         <div className="dc-tabela-wrap" style={{ border: 'none' }}>
           <table className="dc-tabela">
-            <thead><tr><th>Custo</th><th>Tipo</th><th>Vale de</th><th style={{ textAlign: 'right' }}>Valor/mês</th><th></th></tr></thead>
+            <thead><tr><th>Custo</th><th>Tipo</th><th>Vale de</th><th>Vence</th><th style={{ textAlign: 'right' }}>Valor/mês</th><th></th></tr></thead>
             <tbody>
               {(d.custos || []).map(x => (
                 <tr key={x.id}>
                   <td><div style={{ fontWeight: 600 }}>{x.nome}</div>{x.obs && <div style={{ fontSize: 11.5, color: /INFORMAR|confirmar/i.test(x.obs) ? LARANJA : CINZA }}>{x.obs}</div>}</td>
                   <td><span className="dc-badge">{CATEGORIAS[x.categoria] || x.categoria}</span></td>
                   <td style={{ fontSize: 12.5, whiteSpace: 'nowrap' }}>{dataBR(x.inicio)}{x.fim ? ` até ${dataBR(x.fim)}` : ' em diante'}</td>
+                  <td style={{ fontSize: 12.5, whiteSpace: 'nowrap', color: x.dia_vencimento ? TINTA : LARANJA, fontWeight: x.dia_vencimento ? 400 : 700 }}>{x.dia_vencimento ? `dia ${x.dia_vencimento}` : 'informar'}</td>
                   <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{reais(x.valor)}</td>
                   <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
-                    <button className="dc-btn" onClick={() => setEditando({ ...x, fim: x.fim || '', obs: x.obs || '' })}>✎</button>
+                    <button className="dc-btn" onClick={() => setEditando({ ...x, fim: x.fim || '', obs: x.obs || '', dia_vencimento: x.dia_vencimento || '' })}>✎</button>
                     <button className="dc-btn dc-btn-del" onClick={() => excluirCusto(x)}>🗑</button>
                   </td>
                 </tr>
@@ -255,6 +288,7 @@ export function Equilibrio() {
               <label style={rotulo}>Vale a partir de<input type="date" className="dc-in" style={{ width: '100%', marginTop: 4 }} value={String(editando.inicio || '').slice(0, 10)} onChange={e => setEditando({ ...editando, inicio: e.target.value })} /></label>
               <label style={rotulo}>Até (vazio = sem fim)<input type="date" className="dc-in" style={{ width: '100%', marginTop: 4 }} value={String(editando.fim || '').slice(0, 10)} onChange={e => setEditando({ ...editando, fim: e.target.value })} /></label>
             </div>
+            <label style={rotulo}>Dia do vencimento (1 a 31)<input className="dc-in" style={{ width: '100%', marginTop: 4 }} inputMode="numeric" value={editando.dia_vencimento} onChange={e => setEditando({ ...editando, dia_vencimento: e.target.value.replace(/\D/g, '').slice(0, 2) })} /></label>
             <label style={rotulo}>Observação<input className="dc-in" style={{ width: '100%', marginTop: 4 }} value={editando.obs} onChange={e => setEditando({ ...editando, obs: e.target.value })} /></label>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
               <button className="dc-btn" disabled={salvando} onClick={() => setEditando(null)}>Cancelar</button>
@@ -262,6 +296,7 @@ export function Equilibrio() {
                 id: editando.id || null, nome: editando.nome, categoria: editando.categoria,
                 valor: numBR(editando.valor),
                 inicio: editando.inicio || null, fim: editando.fim || null, obs: editando.obs,
+                dia_vencimento: editando.dia_vencimento === '' || editando.dia_vencimento == null ? null : Number(editando.dia_vencimento),
               })}>{salvando ? 'Salvando…' : 'Salvar'}</button>
             </div>
           </div>

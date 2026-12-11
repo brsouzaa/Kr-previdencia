@@ -103,6 +103,10 @@ function Contas({ profile }) {
 
   const carregar = useCallback(async () => {
     setErro('')
+    // 11/12/2026 (Bruno): os custos fixos do Equilíbrio viram contas do mês aqui (o banco só cria o que falta; mês passado não)
+    if (!todosMeses) {
+      try { await supabase.rpc('fin_contas_gerar', { p_mes: `${ano}-${String(mes + 1).padStart(2, '0')}-01` }) } catch (_) { /* segue */ }
+    }
     let q = supabase.from('finance_requests').select('*')
       .neq('status', 'rascunho')
       .order('vencimento', { ascending: true, nullsFirst: false })
@@ -181,6 +185,16 @@ function Contas({ profile }) {
       .eq('id', r.id)
     if (error) alert('Erro ao vincular: ' + error.message)
     setVinculoSel('')
+    await carregar()
+    setAgindo(null)
+  }
+
+  // 11/12/2026 (Bruno): data de vencimento direto na conta (some quando a conta é paga)
+  const mudarVencimento = async (r, v) => {
+    if (!v || v === r.vencimento) return
+    setAgindo(r.id)
+    const { error } = await supabase.from('finance_requests').update({ vencimento: v }).eq('id', r.id)
+    if (error) alert('Erro ao salvar o vencimento: ' + error.message)
     await carregar()
     setAgindo(null)
   }
@@ -277,15 +291,21 @@ function Contas({ profile }) {
                     <Frag key={r.id}>
                       <tr style={atrasada ? { background: 'rgba(248,113,113,.14)' } : undefined}>
                         <td style={{ whiteSpace: 'nowrap' }}>
-                          <b style={{ color: atrasada ? VERMELHO : '#0f172a' }}>{dataBR(r.vencimento)}</b>
+                          {podePagar
+                            ? <input type="date" className="dc-in" disabled={agindo === r.id} defaultValue={r.vencimento || ''} key={r.id + (r.vencimento || '')}
+                                onBlur={e => mudarVencimento(r, e.target.value)}
+                                style={{ padding: '4px 6px', fontSize: 12.5, fontWeight: 700, color: atrasada ? VERMELHO : '#0f172a', borderColor: r.vencimento ? undefined : LARANJA }} />
+                            : <b style={{ color: atrasada ? VERMELHO : '#0f172a' }}>{dataBR(r.vencimento)}</b>}
                           {atrasada && <div style={{ fontSize: 10, color: VERMELHO, fontWeight: 700 }}>ATRASADA</div>}
+                          {podePagar && !r.vencimento && <div style={{ fontSize: 10, color: LARANJA, fontWeight: 700 }}>INFORMAR DATA</div>}
                         </td>
                         <td>
                           <div style={{ fontWeight: 600, color: '#0f172a' }}>{(r.motivo || '—').slice(0, 70)}</div>
                           <div style={{ fontSize: 11.5, color: '#5b6b84' }}>
                             {r.fornecedor_nome || 'sem fornecedor'}
                             {r.recorrente_id ? ' · 🔁 recorrente' : ''}
-                            {!r.possui_nota_fiscal && r.status !== 'pago' ? ' · sem NF' : ''}
+                            {r.fin_custo_id ? ' · 📌 custo fixo' : ''}
+                            {!r.fin_custo_id && !r.possui_nota_fiscal && r.status !== 'pago' ? ' · sem NF' : ''}
                           </div>
                         </td>
                         <td style={{ fontSize: 12.5, color: '#334155' }}>{r.solicitante_nome || '—'}</td>

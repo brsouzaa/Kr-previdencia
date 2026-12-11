@@ -130,6 +130,11 @@ const pendAbertaAtiva = (p) => p.status !== 'resolvida' && ETAPAS_PEND_ATIVAS.in
 // 09/11 (Bruno): numero = CLIENTES (igual ao Protocolo); a mesma cliente com 2 pendencias conta 1
 const nClientes = (lst) => new Set(lst.map(p => p.cpf || p.caso_id)).size
 const ehAutomatico = (c) => c.prevsempre && c.prevsempre_honorario_auto === true
+// 11/12/2026 (Bruno): PrevSempre chega LÍQUIDO — R$ 2.400 menos R$ 100 da Maithe = R$ 2.300. Sem valor gravado, conta R$ 2.400.
+// Só a TELA mostra o líquido: o valor gravado continua o bruto (o Equilíbrio do Despesas & Custos já desconta os R$ 100).
+const TAXA_PREVSEMPRE = 100
+const honorBruto = (c) => Number(c.honorario_valor || 0) || (c.prevsempre ? 2400 : 0)
+const honorLiquido = (c) => (c.prevsempre ? Math.max(0, honorBruto(c) - TAXA_PREVSEMPRE) : honorBruto(c))
 
 // ---------------------------------------------------------------- guia de mensagens (29/10, Bruno)
 // Cada etapa tem o seu roteiro de WhatsApp. Passo 1 = CHAMAR a cliente (o texto varia de
@@ -1092,7 +1097,7 @@ function FichaPD({ id, onFechar, onMudou }) {
               <Info rot="Data do pagamento" val={c.data_pagamento ? `${fmtData(c.data_pagamento)} · ${diaSemana(c.data_pagamento)}` : null}
                 destaque={diasPag != null && ATIVAS.includes(c.etapa) && c.etapa !== 'pago' ? (diasPag < 0 ? cores.perigo : diasPag <= 1 ? '#d97706' : '#7c3aed') : null} />
               <Info rot="Valor do benefício" val={reais(c.valor_beneficio)} />
-              {c.etapa === 'baixado' && <Info rot="Cliente pagou" val={`${fmtData(c.pago_em)} · ${c.honorario_forma || ''}${c.honorario_valor ? ' · ' + reais(c.honorario_valor) : ''}`} destaque={cores.ok} />}
+              {c.etapa === 'baixado' && <Info rot="Cliente pagou" val={`${fmtData(c.pago_em)} · ${c.honorario_forma || ''}${honorBruto(c) ? ' · ' + reais(honorLiquido(c)) + (c.prevsempre ? ` (${reais(honorBruto(c))} − ${reais(TAXA_PREVSEMPRE)} Maithe)` : '') : ''}`} destaque={cores.ok} />}
               {inadimplente(c) && <Info rot="Situação" val={`INADIMPLENTE há ${diasApos(c.data_pagamento)} dias`} destaque={cores.perigo} />}
             </div>
             {c.prevsempre && (
@@ -2713,7 +2718,7 @@ NÃO somente se: a imagem estiver claramente montada/editada, não for uma conve
         </button>
       )
     }
-    const honorPg = pagosPg.reduce((t, c) => t + Number(c.honorario_valor || 0), 0)
+    const honorPg = pagosPg.reduce((t, c) => t + honorLiquido(c), 0)   // 11/12: líquido (PrevSempre sem os R$ 100 da Maithe)
     const resumo = ['cobrar', 'auto', 'prev_pendente'].map(k => {
       const it = pagamentos.filter(c => tipoCobranca(c) === k)
       return { k, n: it.length, total: it.reduce((s, c) => s + Number(c.valor_beneficio || 0), 0) }
@@ -2758,7 +2763,7 @@ NÃO somente se: a imagem estiver claramente montada/editada, não for uma conve
           })}
           <div style={{ ...card, padding: '12px 14px', borderLeft: `4px solid ${cores.ok}` }}>
             <div style={{ fontSize: 12, fontWeight: 800, color: cores.ok }}>🤝 Já pagaram</div>
-            <div style={{ fontSize: 24, fontWeight: 800, color: cores.texto, marginTop: 2 }}>{pagosPg.length} <span style={{ fontSize: 13, fontWeight: 600, color: cores.suave }}>· {reais(honorPg)} de honorário</span></div>
+            <div style={{ fontSize: 24, fontWeight: 800, color: cores.texto, marginTop: 2 }}>{pagosPg.length} <span style={{ fontSize: 13, fontWeight: 600, color: cores.suave }}>· {reais(honorPg)} de honorário líquido</span></div>
             <div style={{ fontSize: 12, color: cores.suave, marginTop: 2 }}>Clientes marcadas como Pagou ou Descontou, no filtro escolhido</div>
           </div>
         </div>
@@ -2783,7 +2788,7 @@ NÃO somente se: a imagem estiver claramente montada/editada, não for uma conve
           <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
             <div style={{ padding: '11px 14px', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', background: hexA(cores.ok, 0.06), borderBottom: `1px solid ${cores.cardBorda}` }}>
               <span style={{ fontSize: 14.5, fontWeight: 800, color: cores.texto }}>🤝 Já pagaram</span>
-              <span style={{ marginLeft: 'auto', fontSize: 12, color: cores.suave }}>{pagosPg.length} cliente{pagosPg.length === 1 ? '' : 's'} · {reais(honorPg)} de honorário</span>
+              <span style={{ marginLeft: 'auto', fontSize: 12, color: cores.suave }}>{pagosPg.length} cliente{pagosPg.length === 1 ? '' : 's'} · {reais(honorPg)} de honorário líquido</span>
             </div>
             {pagosPg.map((c, i) => (
               <div key={c.id} onClick={() => setAberto(c.id)} className="kr-linha" style={{ display: 'flex', gap: 12, alignItems: 'center', padding: '11px 14px', borderTop: i ? `1px solid ${cores.cardBorda}` : 'none', cursor: 'pointer', flexWrap: isMobile ? 'wrap' : 'nowrap' }}>
@@ -2795,7 +2800,8 @@ NÃO somente se: a imagem estiver claramente montada/editada, não for uma conve
                   </div>
                 </div>
                 <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                  <div style={{ fontSize: 14, fontWeight: 800, color: cores.texto, fontVariantNumeric: 'tabular-nums' }}>{c.honorario_valor ? reais(c.honorario_valor) : '—'}</div>
+                  <div style={{ fontSize: 14, fontWeight: 800, color: cores.texto, fontVariantNumeric: 'tabular-nums' }}>{honorBruto(c) ? reais(honorLiquido(c)) : '—'}</div>
+                  {c.prevsempre && honorBruto(c) > 0 && <div style={{ fontSize: 11, color: cores.suave }}>{reais(honorBruto(c))} − {reais(TAXA_PREVSEMPRE)} Maithe</div>}
                   {c.honorario_forma && <div style={{ fontSize: 11.5, color: cores.suave }}>{c.honorario_forma}</div>}
                 </div>
               </div>
