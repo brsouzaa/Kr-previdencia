@@ -4,12 +4,12 @@ import { hexA, estiloCard as card, fmtData, hojeISO, useIsMobile } from './Proto
 
 // ===== PAINEL DE INADIMPLENCIA (25/11/2026, Bruno) — pagina propria, fora do Acompanhamento =====
 // So LE o que o Acompanhamento ja tem (rpc posdef_lista). Nao muda nada no banco.
-// Mesma regra do PosDeferimento.js: inadimplente = passou 4 dias da data do pagamento sem pagar;
+// Mesma regra do PosDeferimento.js: inadimplente = passou 2 dias da data do pagamento sem pagar;
 // taxa = inadimplentes / (pagaram + inadimplentes); conta pela DATA AGENDADA do pagamento.
 // Limite 20%: laranja a partir de 15%, vermelho em 20% ou mais. 30/11/2026 (Bruno): a RT entrou como time proprio.
 // Times = os responsaveis de cada vendedora (mesma tabela fin_time_responsavel).
 
-const DIAS_INADIMPLENTE = 4
+const DIAS_INADIMPLENTE = 2   // 12/12/2026 (Bruno): era 4
 const ESPERANDO = ['aguardando_pagamento', 'orientacao_prev', 'prevsempre', 'pago', 'conta_banco']
 const RT_ID = '7dcd2bef-c0c5-41ac-b104-ff8eed300ca5'
 const TIMES = [
