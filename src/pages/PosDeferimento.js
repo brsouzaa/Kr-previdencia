@@ -13,7 +13,7 @@ import {
 // (no banco tudo se chama posdef_*: o setor nasceu como "pós-deferimento")
 // 29/10 parte 2: o time tambem ve os contratos ainda no INSS (so leitura), RESOLVE as
 // pendencias da advogada/Sthefany escolhendo uma alternativa, "pago" + "baixa" viraram
-// um passo so (CLIENTE PAGOU) e a inadimplencia (data do pagamento + 4 dias sem pagar)
+// um passo so (CLIENTE PAGOU) e a inadimplencia (data do pagamento + 2 dias sem pagar)
 // e contada no mes da data agendada. A VENDEDORA so le o pos das vendas dela.
 // Depois que a Dra. Jessica marca "Deferido" no Protocolo (com a carta do INSS), o
 // caso entra SOZINHO aqui (trigger no banco). A Jessica nao ve esta tela.
@@ -47,7 +47,7 @@ const etapaPD = (k) => ETAPAS_PD.find(e => e.key === k) || { key: k, label: k, c
 const COLUNAS_PD = ['deferido', 'conta_banco', 'extrato', 'orientacao_prev', 'prevsempre', 'aguardando_pagamento', 'atrasado', 'baixado']   // 02/11: a coluna "Carta" virou "Extrato de pagamento"
 const ATIVAS = ['deferido', 'carta', 'conta_banco', 'extrato', 'orientacao_prev', 'prevsempre', 'aguardando_pagamento', 'pago']
 const ESPERANDO = ['aguardando_pagamento', 'orientacao_prev', 'prevsempre', 'pago', 'conta_banco']   // ainda nao pagou
-const DIAS_INADIMPLENTE = 4
+const DIAS_INADIMPLENTE = 2   // 12/12/2026 (Bruno): era 4
 // 03/11 (Bruno): parado ha mais de 48h na etapa = VERMELHO (Deferido e PrevSempre).
 // Extrato de pagamento: so da para pegar 7 dias apos o deferimento — o caso so SOBE para cobrar nesse dia
 // e fica vermelho 48h depois de subir. A Mercantil passa pela PrevSempre antes e pega o extrato do mesmo jeito.
@@ -507,7 +507,7 @@ const ACOES_PD = {
   cliente_pagou: {
     titulo: 'Cliente pagou', icone: '🤝', cor: '#15803d',
     anexo: 'Comprovante do pagamento', anexoObrig: true, conversa: true,
-    nota: 'Marque quando a cliente pagar o honorário. Obrigatório: comprovante do pagamento e a conversa do WhatsApp exportada. Passou 4 dias da data do pagamento sem pagar, ela conta como inadimplente no mês da data agendada.',
+    nota: 'Marque quando a cliente pagar o honorário. Obrigatório: comprovante do pagamento e a conversa do WhatsApp exportada. Passou 2 dias da data do pagamento sem pagar, ela conta como inadimplente no mês da data agendada.',
     campos: [
       { k: 'data', l: 'Data em que a cliente pagou', obrig: true, tipo: 'date', hoje: true },
       { k: 'forma', l: 'Como pagou o honorário', obrig: true, tipo: 'select', opcoes: FORMAS_HONORARIO.map(b => ({ v: b, l: b })) },
@@ -517,7 +517,7 @@ const ACOES_PD = {
   },
   conversa_inadimplente: {
     titulo: 'Anexar conversa (inadimplente)', icone: '📎', cor: '#dc2626', conversa: true,
-    nota: 'Passou 4 dias da data do pagamento e a cliente não pagou: exporte a conversa do WhatsApp com ela e anexe aqui. Ela vai para a análise do que funciona e do que não funciona na cobrança. Não muda a etapa.',
+    nota: 'Passou 2 dias da data do pagamento e a cliente não pagou: exporte a conversa do WhatsApp com ela e anexe aqui. Ela vai para a análise do que funciona e do que não funciona na cobrança. Não muda a etapa.',
     campos: [{ k: 'texto', l: 'O que aconteceu? (opcional)', tipo: 'textarea' }],
   },
   atividade: {
