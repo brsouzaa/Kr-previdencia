@@ -61,11 +61,11 @@ const telWa = (t) => { let d = soDig(t); if (d.startsWith('55') && d.length > 11
 const hojeSP = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
 const diaSP = (v) => (v ? new Date(v).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }) : '')
 // 02/12/2026 (Bruno): no funil, a inadimplente sai de "Pagamento marcado" e vai para "Inadimplência".
-// Mesma regra do Acompanhamento: etapa aguardando_pagamento/prevsempre/pago e data do pagamento + 4 dias < hoje.
+// Mesma regra do Acompanhamento: etapa aguardando_pagamento/prevsempre/pago e data do pagamento + 2 dias < hoje (12/12/2026: era 4).
 // So muda onde o cartao aparece no funil; o dado (c.coluna) e as tarefas de contato continuam iguais.
 const ETAPAS_INAD = ['aguardando_pagamento', 'prevsempre', 'pago']
 const diasAtraso = (c) => (c.data_pagamento ? Math.round((new Date(hojeSP() + 'T12:00:00') - new Date(String(c.data_pagamento).slice(0, 10) + 'T12:00:00')) / 86400000) : 0)
-const inadimplente = (c) => c.coluna === 'pagamento' && ETAPAS_INAD.includes(c.etapa) && diasAtraso(c) > 4
+const inadimplente = (c) => c.coluna === 'pagamento' && ETAPAS_INAD.includes(c.etapa) && diasAtraso(c) > 2
 const colunaFunil = (c) => (inadimplente(c) ? 'inadimplencia' : c.coluna)
 const reais = (v) => (v == null || v === '' ? null : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }))
 const txtHoras = (h) => (h == null ? '' : h < 24 ? `${Math.max(0, Math.floor(h))}h úteis` : `${Math.floor(h / 24)}d ${Math.floor(h % 24)}h úteis`)
