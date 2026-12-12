@@ -5,7 +5,7 @@ import { fmtTel, fmtData, soDig, hojeISO, useIsMobile, useToast, copiarTexto, ab
 // ===== PAINEL DE COMISSÕES (01/12/2026, Bruno) — abas dentro do Painel de vendas =====
 // Só lê e grava pelas RPCs comissao_* (o banco confere quem pode o quê). NENHUM valor ou regra muda:
 //   • comissão = contrato pago no Acompanhamento × valor ATUAL do time (fin_times, o mesmo do relatório de sexta);
-//   • inadimplente = data do pagamento + 4 dias sem pagar (mesma regra do Acompanhamento);
+//   • inadimplente = data do pagamento + 2 dias sem pagar (mesma regra do Acompanhamento);
 //   • a vendedora INFORMA o pagamento; quem dá a baixa continua sendo o supervisor (ação "Cliente pagou").
 // Quem vê: vendedora = só os dela; supervisor = só o time dele; admin (Bruno e Fábio) = todos;
 // Haru = o mesmo time da Agatha, só consulta (app_config comissao_ver_como).
@@ -607,7 +607,7 @@ function VisaoVendedora({ vend, filtro, somenteLeitura, irCobrar, trilha }) {
               {Number(q.nao_recebido) > 0 && <><br /><span style={{ color: C.vermelho }}>{q.nao_recebido} marcado(s) como não recebido</span></>}</>} />
           <Quadro cor="#1d4ed8" rot="A caminho" valor={R(q.a_caminho)} pe={`${inteiro(q.a_caminho)} deferido(s) esperando a cliente pagar`} />
           <Quadro cor={C.ambar} rot="Em risco (inadimplentes)" valor={R(q.em_risco)}
-            pe={<>{inteiro(q.em_risco)} cliente(s) com mais de 4 dias de atraso{Number(q.em_risco) > 0 && irCobrar && <> · <b style={{ color: C.ambar }}>cobrar →</b></>}</>}
+            pe={<>{inteiro(q.em_risco)} cliente(s) com mais de 2 dias de atraso{Number(q.em_risco) > 0 && irCobrar && <> · <b style={{ color: C.ambar }}>cobrar →</b></>}</>}
             onClick={Number(q.em_risco) > 0 && irCobrar ? irCobrar : undefined} />
           <Quadro cor={C.vermelho} rot="Deixou de receber" valor={R(Number(q.indeferidos || 0) + Number(q.cancelados || 0))}
             pe={`${inteiro(q.indeferidos)} indeferido(s) · ${inteiro(q.cancelados)} cancelado(s) no período`} />
@@ -700,7 +700,7 @@ function AbaCobrar({ filtro }) {
     <div>
       {toastNode}
       <div style={{ fontSize: 19, fontWeight: 650, color: C.texto }}>📞 Cobrar clientes</div>
-      <div style={{ fontSize: 12.5, color: C.suave, margin: '3px 0 12px' }}>Inadimplente = passou 4 dias da data do pagamento sem pagar. Cobrou e ela pagou? Clique em <b>Cliente pagou</b> e anexe o comprovante.</div>
+      <div style={{ fontSize: 12.5, color: C.suave, margin: '3px 0 12px' }}>Inadimplente = passou 2 dias da data do pagamento sem pagar. Cobrou e ela pagou? Clique em <b>Cliente pagou</b> e anexe o comprovante.</div>
       <div style={gradeQuadros}>
         <Quadro destaque cor={C.ambar} rot="Em risco agora" valor={R(q.em_risco)} pe={`${inteiro(inad.length)} cliente(s) inadimplente(s)`} />
         <Quadro cor={C.verde} rot="Recuperado no período" valor={R(q.recuperado)} pe="pagaram depois de vencer" />
@@ -834,7 +834,7 @@ function AbaTime({ filtro, setFiltro, opcoes }) {
             <div key={c.id} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '10px 2px', borderBottom: '0.5px solid rgba(15,23,42,.06)' }}>
               <div style={{ flex: '1 1 240px', minWidth: 0 }}>
                 <div style={{ fontWeight: 650, fontSize: 13.5 }}>{c.cliente} <span style={{ color: C.suave, fontWeight: 500 }}>· {primeiroNome(c.vendedora)}</span></div>
-                <div style={{ fontSize: 12, color: C.suave, marginTop: 2 }}>pagou {fmtData(c.data_pagamento)} · {c.forma}{c.valor ? ` · ${reais(c.valor)}` : ''}{c.dias_atraso > 4 ? ` · estava ${c.dias_atraso} dias atrasada` : ''}</div>
+                <div style={{ fontSize: 12, color: C.suave, marginTop: 2 }}>pagou {fmtData(c.data_pagamento)} · {c.forma}{c.valor ? ` · ${reais(c.valor)}` : ''}{c.dias_atraso > 2 ? ` · estava ${c.dias_atraso} dias atrasada` : ''}</div>
                 {c.obs && <div style={{ fontSize: 12, color: C.suave, marginTop: 2 }}>“{c.obs}”</div>}
               </div>
               <button style={s.btn(C.texto, false)} onClick={() => abrirArquivo(c.comprovante_url)}>Comprovante</button>
