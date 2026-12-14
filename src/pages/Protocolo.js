@@ -245,6 +245,9 @@ export default function Protocolo() {
   const [guias, setGuias] = useState([])   // 05/11: aba Complementacao de guia
   const [gerando, setGerando] = useState({})   // id -> 'gerando' | mensagem de erro
   const [inicioAberto, setInicioAberto] = useState({ conferir: true })   // 05/11: grupos abertos no Inicio
+  // 14/12/2026 (Bruno): prazo de 30 dias do INSS (venceu / vence nos proximos dias). So leitura: protocolo_prazo_30d_lista.
+  // Conta desde o protocolo ou desde a ultima exigencia resolvida; exigencia aberta fica fora. Limites em app_config.
+  const [prazo30, setPrazo30] = useState({ limite: 30, aviso: 7, itens: [] })
 
   const souAcomp = profile?.role === 'admin' || profile?.protocolo_papel === 'acompanhamento'
 
@@ -278,6 +281,13 @@ export default function Protocolo() {
   }, [])
 
   useEffect(() => { carregar() }, [carregar])
+  const carregarPrazo30 = useCallback(async () => {
+    try {
+      const { data } = await supabase.rpc('protocolo_prazo_30d_lista')
+      if (data && data.ok) setPrazo30({ limite: data.limite || 30, aviso: data.aviso || 7, itens: Array.isArray(data.itens) ? data.itens : [] })
+    } catch (_) { /* sem o prazo de 30 dias o Inicio segue normal */ }
+  }, [])
+  useEffect(() => { carregarPrazo30(); const t = setInterval(carregarPrazo30, 300000); return () => clearInterval(t) }, [carregarPrazo30])
   useEffect(() => { const t = setInterval(carregar, 60000); return () => clearInterval(t) }, [carregar])
   useEffect(() => { if (aba === 'acompanhamento') carregarFeed() }, [aba, carregarFeed])
   useEffect(() => { if (aba === 'painel') carregarPainel() }, [aba, carregarPainel])
@@ -299,9 +309,10 @@ export default function Protocolo() {
 
   const tudoMudou = useCallback(() => {
     carregar()
+    carregarPrazo30()
     if (aba === 'acompanhamento') carregarFeed()
     if (aba === 'painel') carregarPainel()
-  }, [carregar, carregarFeed, carregarPainel, aba])
+  }, [carregar, carregarPrazo30, carregarFeed, carregarPainel, aba])
 
   useEffect(() => { if (!cpfAberto) setCasoAberto(null) }, [cpfAberto])
   // CPFs com mais de um caso (um por filho) -> chip no card
@@ -831,12 +842,26 @@ export default function Protocolo() {
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>{acoes}</div>
       </div>
     )
+    const prazo30Venceu = (prazo30.itens || []).filter(c => c.venceu)
+    const prazo30Vence = (prazo30.itens || []).filter(c => !c.venceu)
+    const apsCurta = (a) => String(a || '').replace(/^AG[ÊE]NCIA DA PREVID[ÊE]NCIA SOCIAL\s*/i, 'APS ').trim()
+    const subPrazo30 = (c) => {
+      const falta = prazo30.limite - c.dias
+      return <>{fmtCpf(c.cpf)} · {c.vendedora_nome || '—'}{c.numero_protocolo ? ` · nº ${c.numero_protocolo}` : ''}{c.aps ? ` · ${apsCurta(c.aps)}` : ''} · protocolado em {fmtData(c.data_protocolo)}
+        {c.origem === 'exigencia' ? <> · exigência resolvida em {fmtData(c.exig_resolvida_em)} (conta desde aí)</> : null}
+        {' · '}<b style={{ color: c.venceu ? cores.perigo : '#a16207' }}>{c.dias} dias{c.venceu ? ` · venceu em ${fmtData(c.vence_em)}` : falta === 0 ? ' · vence hoje' : ` · vence em ${fmtData(c.vence_em)} (faltam ${falta})`}</b></>
+    }
     const fichaBtn = (cpf, casoId) => <button key="f" onClick={() => abrir(cpf, casoId)} style={{ ...btn('#475569', false), padding: '6px 10px', fontSize: 12 }}>Abrir ficha</button>
     const grupos = [
       { k: 'conferir', icone: '🔴', tit: 'Conferir resultado no INSS', cor: cores.perigo, itens: conf, extra: 'o INSS concluiu — diga se é deferido ou indeferido',
         linha: (c, i) => linha(c, i, { alerta: true, onAbrir: () => abrir(c.cpf, c.id),
           sub: <>{fmtCpf(c.cpf)} · {c.perfil_label} · {c.vendedora_nome || '—'}{c.numero_protocolo ? ` · nº ${c.numero_protocolo}` : ''} · <b style={{ color: cores.perigo }}>{c.conferir_resultado ? `${rotuloConferir(c)}` : 'CONCLUÍDO sem resultado lido'}</b>{c.ultima_movimentacao_em ? ` · INSS ${fmtDataHora(c.ultima_movimentacao_em)}` : ''}</>,
           acoes: [fichaBtn(c.cpf, c.id), <span key="b">{botoesConferir(c)}</span>] }) },
+      // 14/12/2026 (Bruno): prazo de 30 dias do INSS
+      { k: 'prazo30', icone: '⏰', tit: `Passou de ${prazo30.limite} dias sem decisão do INSS`, cor: cores.perigo, itens: prazo30Venceu, extra: 'conferir no Meu INSS e cobrar',
+        linha: (c, i) => linha(c, i, { alerta: true, onAbrir: () => abrir(c.cpf, c.id), sub: subPrazo30(c), acoes: [fichaBtn(c.cpf, c.id)] }) },
+      { k: 'prazo30av', icone: '🟡', tit: `Vence o prazo de ${prazo30.limite} dias em até ${prazo30.aviso} dias`, cor: '#ca8a04', itens: prazo30Vence, extra: 'acompanhar antes de vencer',
+        linha: (c, i) => linha(c, i, { onAbrir: () => abrir(c.cpf, c.id), sub: subPrazo30(c), acoes: [fichaBtn(c.cpf, c.id)] }) },
       { k: 'exigmot', icone: '⚠️', tit: 'Exigências: registrar o motivo', cor: '#ea580c', itens: exigMot, extra: 'sem motivo a exigência não vai para o Acompanhamento resolver',
         linha: (c, i) => linha(c, i, { alerta: !!c.exigencia_prazo && c.exigencia_prazo <= somaHoje(3), onAbrir: () => abrir(c.cpf, c.id),
           sub: <>{fmtCpf(c.cpf)} · {c.perfil_label} · {c.vendedora_nome || '—'}{c.numero_protocolo ? ` · nº ${c.numero_protocolo}` : ''}{c.exigencia_prazo ? <b style={{ color: '#c2410c' }}> · prazo {fmtData(c.exigencia_prazo)}</b> : ''} · {c._semRegistro ? <b style={{ color: '#c2410c' }}>a extensão viu a exigência — registre o que o INSS pediu</b> : `${c._semMotivo.length} exigência(s) sem motivo`}</>,
