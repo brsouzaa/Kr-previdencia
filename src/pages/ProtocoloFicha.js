@@ -1011,8 +1011,17 @@ function FichaProtocoloCaso({ cpf, casoId, onTrocarCaso, modo = 'gaveta', onFech
         const { data: su } = await supabase.storage.from(BUCKET).createSignedUrl(c.arquivo_url, 3600)
         if (su?.signedUrl) comUrl.push({ ...c, url: su.signedUrl })
       }
-      setContratos(comUrl)
-      return comUrl
+      // 14/12/2026 (Bruno): procuracao assinada no gov.br (anexada pela vendedora ou pela Lerine em
+      // clientes.documentos.procuracao_gov) entra junto dos contratos, logo depois da procuracao do ZapSign.
+      let gov = null
+      try {
+        const { data: g } = await supabase.rpc('protocolo_procuracao_gov', { p_cpf: soDig(cpf) })
+        if (g && g.ok && g.url) gov = { tipo: 'procuracao_gov', nome: 'Procuração gov.br', url: g.url, assinado_em: null }
+      } catch (_) { /* sem a procuracao gov.br a lista segue normal */ }
+      const final = [...comUrl]
+      if (gov) { const i = final.findIndex(c => c.tipo === 'procuracao'); final.splice(i >= 0 ? i + 1 : final.length, 0, gov) }
+      setContratos(final)
+      return comUrl   // so os do ZapSign: e isso que decide se precisa buscar no ZapSign
     }
     try {
       const atuais = await listar()
@@ -1123,8 +1132,8 @@ function FichaProtocoloCaso({ cpf, casoId, onTrocarCaso, modo = 'gaveta', onFech
   const et = etapaInfo(caso.etapa)
   const diasEtapa = diasDesde(caso.etapa_desde)
   const alertas = Array.isArray(f.alertas) ? f.alertas : []
-  const ROT_CONTRATO = { contrato: 'Contrato de honorários (assinado)', procuracao: 'Procuração (assinada)', termo: 'Termo (assinado)' }
-  const docsContratos = contratos.map(c => ({ rotulo: ROT_CONTRATO[c.tipo] || (c.nome || 'Contrato assinado'), url: c.url, origem: 'contrato', em: c.assinado_em }))
+  const ROT_CONTRATO = { contrato: 'Contrato de honorários (assinado)', procuracao: 'Procuração (assinada)', procuracao_gov: 'Procuração gov.br (assinada)', termo: 'Termo (assinado)' }
+  const docsContratos = contratos.map(c => ({ rotulo: ROT_CONTRATO[c.tipo] || (c.nome || 'Contrato assinado'), url: c.url, origem: c.tipo === 'procuracao_gov' ? 'gov' : 'contrato', em: c.assinado_em }))
   const docs = Array.isArray(f.documentos) ? f.documentos : []
   const temCaixa = alertas.length || f.liberacao || f.excecao || caso.sem_validacao_ia
   const acoes = ACOES_POR_ETAPA[caso.etapa] || ['observacao']
@@ -1308,13 +1317,13 @@ function FichaProtocoloCaso({ cpf, casoId, onTrocarCaso, modo = 'gaveta', onFech
   ) : null
 
   const linhaArquivo = (d, i) => {
-    const pdf = d.origem === 'contrato' || /\.pdf(\?|$)/i.test(d.url)
+    const pdf = d.origem === 'contrato' || d.origem === 'gov' || /\.pdf(\?|$)/i.test(d.url)
     return (
       <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', borderRadius: 12, border: `1px solid ${cores.cardBorda}`, background: '#fbfcfe' }}>
         <div style={{ width: 34, height: 34, borderRadius: 10, background: pdf ? hexA('#dc2626', 0.1) : hexA(cores.azul, 0.1), display: 'grid', placeItems: 'center', fontSize: 16, flexShrink: 0 }}>{pdf ? '📕' : '🖼️'}</div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 13.5, fontWeight: 700, color: cores.texto }}>{d.rotulo}</div>
-          <div style={{ fontSize: 11.5, color: cores.suave }}>{d.origem === 'contrato' ? `assinado no ZapSign${d.em ? ' em ' + fmtData(d.em) : ''}` : d.origem === 'validacao' ? 'anexado na validação da I.A' : 'cadastro da venda'}</div>
+          <div style={{ fontSize: 11.5, color: cores.suave }}>{d.origem === 'contrato' ? `assinado no ZapSign${d.em ? ' em ' + fmtData(d.em) : ''}` : d.origem === 'gov' ? 'assinada no gov.br' : d.origem === 'validacao' ? 'anexado na validação da I.A' : 'cadastro da venda'}</div>
         </div>
         <a href={d.url} target="_blank" rel="noreferrer" style={{ ...btn(cores.azul, false), padding: '6px 11px', fontSize: 12, textDecoration: 'none' }}>Abrir</a>
       </div>
