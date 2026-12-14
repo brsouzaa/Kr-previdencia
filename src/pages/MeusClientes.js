@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/AuthContext'
 import UploadDocumento from '../components/UploadDocumento'
 import { SeloRascunho } from '../components/ValidacaoVendaIA'
+import { BlocoProcuracaoGov, CHAVE_PROC_GOV } from '../components/ProcuracaoGov'
 
 const STATUS_INFO = {
   aguardando_emissao:      { label: 'Aguardando emissão', cor: '#b45309', bg: 'rgba(251,191,36,.12)', icon: '⏳' },
@@ -582,6 +583,14 @@ export default function MeusClientes({ onAbrirNovo }) {
                   </a>
                 </div>
               </div>
+            )}
+
+            {/* 14/12/2026 (Bruno): procuracao para assinar no gov.br — logo abaixo do link do ZapSign.
+                Vale para contratos emitidos a partir de PROC_GOV_DESDE. Nao trava nada. */}
+            {!['aguardando_emissao','expirado','cancelado','devolvido_reemissao'].includes(c.status) && (
+              <BlocoProcuracaoGov cliente={c}
+                texto="Mande este PDF para a cliente logo depois do link. Ela assina no gov.br e te devolve o PDF assinado — anexe aqui."
+                onAnexar={url => atualizarDoc(c.id, CHAVE_PROC_GOV, url)} />
             )}
 
             {/* 24/11/2026 (Bruno): cancelado tambem pode pedir nova emissao (mesmo pop-up do expirado,

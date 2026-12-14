@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/AuthContext'
 import formatarParaWhatsApp from '../lib/formatarParaWhatsApp'
+import { BlocoProcuracaoGov, SeloProcGov, CHAVE_PROC_GOV } from '../components/ProcuracaoGov'
 
 const TIPOS_DOC = [
   { chave: 'rg_frente', label: 'RG Frente' },
@@ -102,6 +103,14 @@ export default function Entregas() {
     if (error) alert('Erro: ' + error.message)
     else await refreshLote(cliente.lote_id)
     setProcessando(false)
+  }
+
+  // 14/12/2026 (Bruno): Lerine anexa a procuracao assinada no gov.br. Nao trava a validacao.
+  async function anexarProcGov(cliente, url) {
+    const novosDocs = { ...(cliente.documentos || {}), [CHAVE_PROC_GOV]: url }
+    const { error } = await supabase.from('clientes').update({ documentos: novosDocs }).eq('id', cliente.id)
+    if (error) alert('Erro ao salvar a procuração: ' + error.message)
+    else await refreshLote(cliente.lote_id)
   }
 
   async function devolver() {
@@ -279,7 +288,10 @@ export default function Entregas() {
                   <div style={{ fontSize: 14, fontWeight: 500, color: '#0f172a' }}>{c.nome}</div>
                   <div style={{ fontSize: 11, color: '#5b6b84' }}>{c.cpf} · {c.telefone} · Vendedor: {c.profiles?.nome}</div>
                 </div>
-                <span style={s.badge(cor, bg)}>{labelStatus}</span>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <SeloProcGov cliente={c} />
+                  <span style={s.badge(cor, bg)}>{labelStatus}</span>
+                </div>
               </div>
 
               {c.motivo_devolucao && c.status === 'devolvido_correcao_doc' && (
@@ -310,6 +322,15 @@ export default function Entregas() {
                       )}
                     </div>
                   ))}
+                </div>
+              )}
+
+              {/* 14/12/2026 (Bruno): procuracao gov.br — conferir e anexar. Validar continua liberado sem ela. */}
+              {(c.status === 'em_validacao' || c.status === 'validado' || c.status === 'devolvido_correcao_doc') && (
+                <div style={{ marginBottom: 8 }}>
+                  <BlocoProcuracaoGov cliente={c} mostrarBaixar={false} mostrarSelo={false}
+                    texto={(c.documentos || {})[CHAVE_PROC_GOV] ? 'Confira se é a procuração desta cliente, assinada no gov.br.' : 'Ainda não anexada. Você pode validar mesmo assim.'}
+                    onAnexar={url => anexarProcGov(c, url)} />
                 </div>
               )}
 

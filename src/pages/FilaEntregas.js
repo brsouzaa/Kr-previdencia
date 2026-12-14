@@ -648,7 +648,7 @@ export default function FilaEntregas() {
                 {clienteDetalhe.documentos && Object.keys(clienteDetalhe.documentos).length > 0 ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                     {Object.entries(clienteDetalhe.documentos).filter(([k,v]) => v).map(([nome, url]) => {
-                      const labels = { rg_frente: '🆔 RG (frente)', rg_verso: '🆔 RG (verso)', comprovante_1: '📄 Comprovante 1', comprovante_2: '📄 Comprovante 2', comprovante_endereco: '🏠 Comprovante de endereço', extrato_fgts: '🏦 Extrato FGTS', print_gerid: '🗂️ Print GERID' }
+                      const labels = { rg_frente: '🆔 RG (frente)', rg_verso: '🆔 RG (verso)', comprovante_1: '📄 Comprovante 1', comprovante_2: '📄 Comprovante 2', comprovante_endereco: '🏠 Comprovante de endereço', extrato_fgts: '🏦 Extrato FGTS', print_gerid: '🗂️ Print GERID', procuracao_gov: '🏛️ Procuração gov.br' }
                       return (
                         <div key={nome} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', background: '#f2f5fa', borderRadius: 8 }}>
                           <span style={{ fontSize: 13, color: '#0f172a' }}>{labels[nome] || nome}</span>

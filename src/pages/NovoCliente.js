@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/AuthContext'
 import UploadDocumento from '../components/UploadDocumento'
 import ValidacaoVendaIA, { resumoValidacao, SeloRascunho } from '../components/ValidacaoVendaIA'
+import { BotaoBaixarProcuracaoGov } from '../components/ProcuracaoGov'
 
 const s = {
   card: { background: '#ffffff', border: '0.5px solid rgba(15,23,42,0.08)', borderRadius: 14, padding: '1.5rem', marginBottom: 14 },
@@ -985,6 +986,11 @@ export default function NovoCliente({ onSucesso }) {
             📄 Contrato emitido{emissao.advogado ? <> · {String(emissao.advogado).split(',')[0]}</> : null}.<br />
             Link de assinatura: <b style={{ userSelect: 'all', wordBreak: 'break-all' }}>{emissao.link}</b><br />
             <span style={{ color: '#5b6b84' }}>O link também aparece em "Meus clientes".</span>
+            {/* 14/12/2026 (Bruno): procuracao para assinar no gov.br, mandar logo depois do link */}
+            <div style={{ marginTop: 12, maxWidth: 360, marginLeft: 'auto', marginRight: 'auto' }}>
+              <BotaoBaixarProcuracaoGov clienteId={salvo.id} nome={salvo.nome} />
+              <div style={{ fontSize: 11, color: '#5b6b84', marginTop: 4 }}>Mande para a cliente logo depois do link. A assinada no gov.br você anexa em "Meus clientes".</div>
+            </div>
           </div>
         ) : (
           <div style={{ fontSize: 12, color: '#5b6b84', marginBottom: 20 }}>
