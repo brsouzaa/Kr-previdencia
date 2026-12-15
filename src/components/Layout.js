@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useAuth } from '../lib/AuthContext'
 import { supabase } from '../lib/supabase'
 import NotificacoesBell from './NotificacoesBell'
+import CampanhaFimAno from './CampanhaFimAno'   // 14/12/2026: campanha de fim de ano (icone fixo + tela)
 import { carregarFonte, fundoMesh, fonte } from '../lib/tema'
 
 // ===== VISUAL ESCURO PREMIUM (v2) =====
@@ -751,6 +752,7 @@ export default function Layout({ children, page, setPage }) {
           {children}
         </div>
       </div>
+      <CampanhaFimAno />
     </div>
   )
 }
