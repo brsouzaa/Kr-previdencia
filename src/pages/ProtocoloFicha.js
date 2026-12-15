@@ -969,6 +969,10 @@ function FichaProtocoloCaso({ cpf, casoId, onTrocarCaso, modo = 'gaveta', onFech
   const [pensando, setPensando] = useState(false)
   const [abaDir, setAbaDir] = useState('ia')
   const [verMotivos, setVerMotivos] = useState(false)
+  // 15/12/2026 (Bruno): corrigir a categoria da pendencia tabulada errado — so Sthefany (acompanhamento) e admin
+  const [catMenu, setCatMenu] = useState(null)   // pendencia aberta no menu de categorias
+  const [catSalvando, setCatSalvando] = useState(false)
+  const podeCorrigirCat = profile?.role === 'admin' || profile?.protocolo_papel === 'acompanhamento'
   const [baixando, setBaixando] = useState(false)
   const [verMais, setVerMais] = useState(false)   // 02/11: dados do protocolo recolhidos depois de protocolar
   // 03/12/2026 (Bruno): nivel do 1o ponto do card do CEP (comprovada/teste/normal) e passo 5 gravado nesta tela
@@ -1085,6 +1089,16 @@ function FichaProtocoloCaso({ cpf, casoId, onTrocarCaso, modo = 'gaveta', onFech
     const { data, error } = await supabase.rpc('protocolo_pendencia_acao', { p_id: id, p_acao: acao, p_obs: null })
     if (error || !data?.ok) { mostrar(error?.message || data?.erro || 'erro', 'erro'); return }
     mostrar(acao === 'avisado' ? 'Responsável avisado — registrado' : acao === 'resolvida' ? 'Pendência resolvida' : 'Pendência reaberta')
+    await carregar(); onMudou && onMudou()
+  }
+
+  async function corrigirCategoria(p, nova) {
+    setCatSalvando(true)
+    const { data, error } = await supabase.rpc('protocolo_pendencia_corrigir_categoria', { p_id: p.id, p_categoria: nova })
+    setCatSalvando(false)
+    if (error || !data?.ok) { mostrar(error?.message || data?.erro || 'erro', 'erro'); return }
+    setCatMenu(null)
+    mostrar(data.mudou ? 'Categoria corrigida' : 'A pendência já estava nessa categoria')
     await carregar(); onMudou && onMudou()
   }
 
@@ -1509,6 +1523,7 @@ function FichaProtocoloCaso({ cpf, casoId, onTrocarCaso, modo = 'gaveta', onFech
                   {p.status === 'aberta' && <button onClick={() => acaoPendencia(p.id, 'avisado')} style={{ ...btn(cores.azul, false), fontSize: 12, padding: '5px 10px' }}>📣 Responsável avisado</button>}
                   {p.status !== 'resolvida' && <button onClick={() => acaoPendencia(p.id, 'resolvida')} style={{ ...btn(cores.ok), fontSize: 12, padding: '5px 10px' }}>✔ Resolvido</button>}
                   {p.status === 'resolvida' && <button onClick={() => acaoPendencia(p.id, 'reabrir')} style={{ ...btn('#475569', false), fontSize: 12, padding: '5px 10px' }}>Reabrir</button>}
+                  {podeCorrigirCat && p.status !== 'resolvida' && <button onClick={() => setCatMenu(p)} style={{ ...btn('#7c3aed', false), fontSize: 12, padding: '5px 10px' }}>✏️ Corrigir categoria</button>}
                 </div>
               </div>
             )
@@ -1516,6 +1531,42 @@ function FichaProtocoloCaso({ cpf, casoId, onTrocarCaso, modo = 'gaveta', onFech
         </div>
       )}
       <button onClick={() => setModal('pendencia')} style={{ ...btn('#b45309', false), fontSize: 12, padding: '6px 11px', marginTop: 10 }}>+ Abrir pendência</button>
+      {catMenu && (() => {
+        const ehExig = catMenu.tipo === 'exigencia_inss'
+        // a ficha traz a categoria (nao o motivo da exigencia): em exigencia so da para marcar a guia como atual
+        const atual = catMenu.subtipo || (ehExig ? (catMenu.categoria === 'complementacao_guia' ? 'complementacao_guia' : null) : catMenu.categoria)
+        const ops = ehExig
+          ? MOTIVOS_EXIG.map(m => ({ v: m.v, l: m.l.replace(' (escrever)', ''), icone: m.v === 'complementacao_guia' ? '🧾' : '⚠️' }))
+          : OPCOES_CATEGORIA.map(o => ({ v: o.v, l: o.l, icone: catPend(o.v).icone }))
+        return (
+          <div onClick={() => !catSalvando && setCatMenu(null)} style={{ position: 'fixed', inset: 0, zIndex: 600, background: 'rgba(15,23,42,.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+            <div onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 380, background: '#fff', borderRadius: 16, boxShadow: '0 24px 60px rgba(0,0,0,.3)', overflow: 'hidden' }}>
+              <div style={{ padding: '14px 16px', borderBottom: `1px solid ${cores.cardBorda}` }}>
+                <div style={{ fontSize: 15, fontWeight: 800, color: cores.texto }}>✏️ Corrigir categoria</div>
+                <div style={{ fontSize: 12, color: cores.suave, marginTop: 3 }}>{ehExig ? 'Motivo da exigência do INSS' : 'Categoria da pendência'} · {String(catMenu.descricao || '').slice(0, 90)}{String(catMenu.descricao || '').length > 90 ? '…' : ''}</div>
+              </div>
+              <div style={{ padding: 8, display: 'grid', gap: 4 }}>
+                {ops.map(o => {
+                  const eh = o.v === atual
+                  return (
+                    <button key={o.v} disabled={catSalvando || eh} onClick={() => corrigirCategoria(catMenu, o.v)}
+                      style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left', padding: '11px 12px', borderRadius: 10, border: 'none', cursor: eh ? 'default' : 'pointer', fontFamily: 'inherit', fontSize: 13.5, fontWeight: 700, color: cores.texto, background: eh ? hexA('#7c3aed', 0.1) : 'transparent' }}
+                      onMouseEnter={e => { if (!eh) e.currentTarget.style.background = '#f1f5f9' }} onMouseLeave={e => { if (!eh) e.currentTarget.style.background = 'transparent' }}>
+                      <span style={{ fontSize: 17 }}>{o.icone}</span>
+                      <span style={{ flex: 1 }}>{o.l}</span>
+                      {eh && <span style={{ fontSize: 11, color: '#7c3aed' }}>atual</span>}
+                    </button>
+                  )
+                })}
+              </div>
+              <div style={{ padding: '8px 16px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 11.5, color: cores.suave }}>{catSalvando ? 'Salvando…' : 'O andamento e a data são mantidos.'}</span>
+                <button disabled={catSalvando} onClick={() => setCatMenu(null)} style={{ ...btn('#475569', false), fontSize: 12, padding: '5px 10px' }}>Cancelar</button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
     </div>
   )
 
