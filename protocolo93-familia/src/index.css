@@ -1,0 +1,16 @@
+/* VOICE everyday: app fitness premium para uso com uma mão
+   IDEA o painel de um relógio esportivo: anéis, números grandes, metas
+   PICTURE três anéis do dia (água, proteína, kcal) no topo da aba Hoje
+   COLOUR ardósia escura em degradê, esmeralda e ciano, laranja só nas calorias
+   TYPE Manrope 800 + Manrope
+   LAYOUT coluna única no celular, 2 colunas a partir de 1024px, abas embaixo no celular e no topo no desktop */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+:root { color-scheme: dark; }
+html, body, #root { height: 100%; }
+body { margin: 0; color: #e2e8f0; background: #0b1220 radial-gradient(1200px 600px at 15% -10%, rgba(16,185,129,.16), transparent 60%), radial-gradient(900px 500px at 100% 0%, rgba(34,211,238,.12), transparent 60%), linear-gradient(180deg, #0f1a2b 0%, #0b1220 45%, #0a101c 100%); background-attachment: fixed; -webkit-tap-highlight-color: transparent; overflow-x: clip; }
+button:focus-visible, input:focus-visible { outline: 2px solid #34d399; outline-offset: 2px; }
+.tabular-nums { font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+.grid > * { min-width: 0; }
