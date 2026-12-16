@@ -105,7 +105,10 @@ function montar(l, R, hoje) {
   const feeIt = it.fee || {}
   const feePago = !!l.cliente_pagou   // sempre do Acompanhamento
   const feeOrig = l.honorario_original != null ? Number(l.honorario_original) : Number(R.honorario_padrao) || 0
+  // 16/12/2026 (Bruno): DARF da RT e obrigacao da RT, nao da KR — coluna fica "—" e nao abre
+  const semDarf = (R.darf?.zero_times || []).includes(l.time_chave)
   const r = {
+    semDarf,
     id: l.id, n: l.nome, t: l.time_chave, tn: l.time_nome, s: l.vendedora_nome, sid: l.vendedora_id,
     d: String(l.data_pagamento).slice(0, 10), f: l.prevsempre ? 'PREVSEMPRE' : 'MANUAL',
     st: statusDe(l, hoje), cpf: soDig(l.cpf), tel: soDig(l.telefone), busca: semAcento(l.nome),
@@ -251,7 +254,8 @@ export default function QuadroFinanceiro() {
   function cell(r, k) {
     const x = k === 'fee' ? { v: r.fee, pg: r.pg } : r.it[k]
     // valor zero = pessoa nao ganha nesse cliente: neutro e nao clicavel (DARF sempre abre, comeca vazio)
-    if (k !== 'fee' && !x.v && !(k === 'darf' && !x.pg)) return <td key={k} className="neu" style={{ color: 'var(--mut)' }}>—</td>
+    if (k !== 'fee' && !x.v && !(k === 'darf' && !x.pg && !r.semDarf)) return <td key={k} className="neu" style={{ color: 'var(--mut)' }}>—</td>
+    if (k === 'darf' && r.semDarf && !x.v) return <td key={k} className="neu" style={{ color: 'var(--mut)' }}>—</td>
     if (k === 'darf' && !x.v) return <td key={k} className="cl neu" style={{ color: 'var(--mut)' }} onClick={() => abrir(r, k)} title="Lançar DARF">—</td>
     return (
       <td key={k} className={`cl ${x.pg ? 'ok' : 'no'}`} onClick={() => abrir(r, k)}>
