@@ -32,7 +32,7 @@ const CSS = `
 .qf .card{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:12px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
 .qf .wrap{overflow:auto;max-height:min(844px,72vh);border-radius:10px;border:1px solid var(--bd)}
 .qf table{border-collapse:separate;border-spacing:0;width:100%;min-width:1120px}
-.qf th{position:sticky;top:0;background:var(--hd);z-index:2;text-align:right;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);padding:10px 10px;border-bottom:1px solid var(--bd)}
+.qf th{position:sticky;top:0;background:var(--hd);z-index:2;text-align:right;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:#4b5563;padding:10px 10px;border-bottom:1px solid var(--bd)}
 .qf td{padding:0 10px;height:40px;border-bottom:1px solid var(--bd);text-align:right;white-space:nowrap}
 .qf th:nth-child(-n+3),.qf td:nth-child(-n+3){text-align:left}
 .qf tr.gh td{background:var(--hd);font-weight:700;font-size:12px;height:30px;color:var(--mut)}
@@ -43,14 +43,23 @@ const CSS = `
 .qf td.neu{background:var(--card)}
 .qf tfoot td{position:sticky;bottom:0;background:var(--hd);font-weight:700;height:36px;z-index:2}
 .qf tfoot tr.b td{bottom:36px}
-.qf .kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px}
-.qf .k{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
-.qf .k b{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)}
-.qf .k span{font-size:22px;font-weight:700}.qf .k i{display:block;font-style:normal;font-size:12px;color:var(--mut)}
+.qf .kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:12px}
+.qf .k{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px 14px;box-shadow:0 1px 3px rgba(0,0,0,.06);display:flex;flex-direction:column;gap:4px;border-top:3px solid var(--kc,#9ca3af)}
+.qf .k b{display:flex;align-items:center;gap:6px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);min-height:2.7em;line-height:1.3}
+.qf .k span{font-size:clamp(18px,1.6vw,22px);font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}.qf .k i{display:block;font-style:normal;font-size:12px;color:var(--mut)}
+.qf .k .br{height:6px;border-radius:99px;background:#eef0f3;overflow:hidden;margin-top:4px}.qf .k .br>div{height:100%;border-radius:99px;background:var(--kc)}
 .qf .k.g span{color:var(--okt)}.qf .k.r span{color:var(--not)}.qf .k.e span{color:var(--empt)}
 .qf .fl{animation:qffl .8s}@keyframes qffl{0%{background:#fde68a;color:#000}100%{}}
-.qf .pp{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:10px}
-.qf .pp div{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:8px 10px;font-size:12px}.qf .pp b{display:block;font-size:13px}
+.qf .pp{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:10px}
+.qf .pc{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px 12px;font-size:12px;display:flex;flex-direction:column;gap:5px}
+.qf .pc .t{display:flex;justify-content:space-between;align-items:baseline;gap:6px}.qf .pc .t b{font-size:13px}.qf .pc .t em{font-style:normal;font-size:11px;font-weight:700;color:var(--mut);white-space:nowrap}
+.qf .pc .br{height:6px;border-radius:99px;background:var(--no);overflow:hidden}.qf .pc .br>div{height:100%;background:#22c55e;border-radius:99px}
+.qf .pc .ln{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}.qf .pc .ln span{color:var(--mut)}
+.qf .pc .ln b.g{color:var(--okt)}.qf .pc .ln b.r{color:var(--not)}
+.qf .nm{white-space:normal!important;min-width:170px;max-width:clamp(170px,24vw,340px);padding:5px 10px!important;line-height:1.2;position:sticky;left:0;z-index:1}
+.qf .nm b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:clamp(12px,.55vw + 6px,14px)}
+.qf thead th:first-child{left:0;z-index:3}.qf tfoot td:first-child{left:0;z-index:3}
+.qf .dt{border:1px solid var(--bd);background:var(--card);color:var(--tx);border-radius:12px;padding:7px 10px;font:inherit;font-weight:500}
 .qf .mod{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:2000;padding:16px}
 .qf .box{background:var(--card);border-radius:16px;padding:18px;width:100%;max-width:380px}
 .qf .box h3{margin:0 0 2px;font-size:17px}.qf .box p{margin:0 0 12px;color:var(--mut);font-size:12px}
@@ -74,8 +83,13 @@ const br = (s) => (s ? String(s).slice(0, 10).split('-').reverse().slice(0, 2).j
 const brAno = (s) => (s ? String(s).slice(0, 10).split('-').reverse().join('/') : '')
 const segunda = (iso) => { const d = new Date(iso + 'T12:00:00'); const w = (d.getDay() + 6) % 7; d.setDate(d.getDate() - w); return d.toISOString().slice(0, 10) }
 const somaDias = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10) }
+// 16/12/2026 (Bruno): EMPRESA separada — a RT CREDITOS (time 'rt') nao entra nos numeros da KR. Padrao: KR.
+const EMPRESAS = [['kr', 'KR'], ['rt', 'RT CRÉDITOS'], ['', 'Todas']]
+const empresaDe = (t) => (t === 'rt' ? 'rt' : 'kr')
 // status do lead: os mesmos nomes do Acompanhamento de clientes
-const STATUS = [['prevsempre', 'PrevSempre'], ['aguardando_pagamento', 'Aguardando receber'], ['atrasado', 'Pagamento atrasado'], ['baixado', 'Cliente pagou']]
+// 16/12/2026 (Bruno): "A pagar" = ainda nao chegou a data (nao e inadimplente); "Pagamento atrasado" = passou da data sem pagar
+const STATUS = [['a_pagar', 'A pagar (no prazo)'], ['atrasado', 'Pagamento atrasado'], ['baixado', 'Cliente pagou'], ['prevsempre', 'PrevSempre']]
+const passaStatus = (r, fs) => (fs === 'a_pagar' ? r.noPrazo : fs === 'atrasado' ? (!r.pg && !r.noPrazo) : fs === 'baixado' ? !!r.pg : fs === 'prevsempre' ? r.st === 'prevsempre' : true)
 const soDig = (t) => String(t || '').replace(/\D/g, '')
 const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim()
 const statusDe = (l, hoje) => (l.etapa === 'baixado' ? 'baixado' : l.etapa === 'prevsempre' ? 'prevsempre'
@@ -126,6 +140,18 @@ function montar(l, R, hoje) {
     if (k === 'maithe' && x.pago == null && r.pg && v) pg = { d: r.pg.d, u: 'Automático' }
     r.it[k] = { v, pg, hist: x.em ? { u: x.por_nome, em: x.em } : null }
   })
+  // 16/12/2026 (Bruno): DARF AUTOMATICA — vem das guias de complementacao do Protocolo (pagas pela KR).
+  // Pago/vai pagar vem do Protocolo; aqui so ajusta valor/data (o banco grava de volta na pendencia).
+  const guias = (l.guias || []).filter(g => g.valor != null)
+  if (guias.length && !semDarf) {
+    const pagas = guias.filter(g => g.pago)
+    const ult = pagas.map(g => g.data).filter(Boolean).sort().pop()
+    r.guias = guias
+    r.it.darf = { v: guias.reduce((a, g) => a + Number(g.valor || 0), 0),
+      pg: pagas.length === guias.length ? { d: ult || null, u: 'Protocolo' } : null, hist: null, auto: true }
+  }
+  // 16/12/2026 (Bruno): cliente que ainda nao chegou na data de pagamento NAO e inadimplente -> linha branca
+  r.noPrazo = !r.pg && r.d >= hoje
   return r
 }
 const custoPrev = (r) => KEYS.reduce((a, k) => a + r.it[k].v, 0)
@@ -136,9 +162,11 @@ export default function QuadroFinanceiro() {
   const { profile } = useAuth()
   const [dados, setDados] = useState(null)
   const [erro, setErro] = useState('')
-  const [P, setP] = useState('all')
+  const [P, setP] = useState('mes')   // 16/12/2026 (Bruno): abre no mes atual
+  const [PD, setPD] = useState({ de: '', ate: '' })   // periodo especifico (entre duas datas)
   const [FE, setFE] = useState('')
   const [FV, setFV] = useState('')
+  const [FEmp, setFEmp] = useState('kr')   // empresa: KR (padrao) | RT CREDITOS | todas
   const [FS, setFS] = useState('')   // status do lead
   const [FF, setFF] = useState('')   // forma de pagamento
   const [Q, setQ] = useState('')     // busca: nome, CPF ou telefone
@@ -166,23 +194,24 @@ export default function QuadroFinanceiro() {
 
   const times = useMemo(() => {
     const m = new Map()
-    linhas.forEach(r => { if (!m.has(r.t)) m.set(r.t, r.tn) })
+    linhas.filter(r => r.t !== 'rt').forEach(r => { if (!m.has(r.t)) m.set(r.t, r.tn) })   // RT so no filtro de empresa
     const ordem = (dados?.times || []).map(t => t.chave)
     return [...m.entries()].sort((a, b) => (ordem.indexOf(a[0]) + 1 || 99) - (ordem.indexOf(b[0]) + 1 || 99))
   }, [linhas, dados])
   const vendedores = useMemo(() => {
     const m = new Map()
-    linhas.filter(r => !FE || r.t === FE).forEach(r => { if (!m.has(r.sid)) m.set(r.sid, r.s) })
+    linhas.filter(r => (!FEmp || empresaDe(r.t) === FEmp) && (!FE || r.t === FE)).forEach(r => { if (!m.has(r.sid)) m.set(r.sid, r.s) })
     return [...m.entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1])))
-  }, [linhas, FE])
+  }, [linhas, FE, FEmp])
 
   const inP = useCallback((r) => {
     if (P === 'all') return true
     if (P === 'dia') return r.d === hoje
     if (P === 'sem') { const ini = segunda(hoje); return r.d >= ini && r.d <= somaDias(ini, 6) }
     if (P === 'mes') return r.d.slice(0, 7) === hoje.slice(0, 7)
+    if (P === 'per') return (!PD.de || r.d >= PD.de) && (!PD.ate || r.d <= PD.ate)
     return true
-  }, [P, hoje])
+  }, [P, PD, hoje])
   // busca: nome sem acento e em qualquer ordem; CPF e telefone com ou sem mascara (telefone tambem com +55)
   const casaBusca = useCallback((r) => {
     const q = semAcento(Q)
@@ -192,9 +221,9 @@ export default function QuadroFinanceiro() {
     if (qd.length >= 12 && qd.startsWith('55')) qd = qd.slice(2)
     return (qd.length >= 3 && r.cpf.includes(qd)) || (qd.length >= 4 && r.tel.includes(qd))
   }, [Q])
-  const L = useMemo(() => linhas.filter(r => inP(r) && (!FE || r.t === FE) && (!FV || r.sid === FV)
-      && (!FS || r.st === FS) && (!FF || r.f === FF) && casaBusca(r))
-    .sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : String(a.n).localeCompare(String(b.n)))), [linhas, inP, FE, FV, FS, FF, casaBusca])
+  const L = useMemo(() => linhas.filter(r => inP(r) && (!FEmp || empresaDe(r.t) === FEmp) && (!FE || r.t === FE) && (!FV || r.sid === FV)
+      && (!FS || passaStatus(r, FS)) && (!FF || r.f === FF) && casaBusca(r))
+    .sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : String(a.n).localeCompare(String(b.n)))), [linhas, inP, FEmp, FE, FV, FS, FF, casaBusca])
 
   const S = useMemo(() => {
     const a = { fee: 0, rec: 0, emp: 0 }
@@ -207,7 +236,13 @@ export default function QuadroFinanceiro() {
   }, [L])
   const out = KEYS.reduce((a, k) => a + S[k + 'p'], 0)
   const dev = KEYS.reduce((a, k) => a + S[k] - S[k + 'p'], 0)
-  const inad = S.fee - S.rec
+  // 16/12/2026 (Bruno): equipe e DARF em cards separados (o lucro continua descontando os dois)
+  const outEq = out - S.darfp
+  const devEq = dev - (S.darf - S.darfp)
+  // inadimplencia = so quem passou da data e nao pagou; quem esta no prazo e "a receber"
+  const atras = L.filter(r => !r.pg && !r.noPrazo)
+  const inad = atras.reduce((a, r) => a + r.fee, 0)
+  const aReceber = L.filter(r => r.noPrazo).reduce((a, r) => a + r.fee, 0)
   const sobra = S.rec - out
 
   // numero que mudou pisca (rodape e cartoes)
@@ -226,8 +261,27 @@ export default function QuadroFinanceiro() {
   function abrir(r, k) {
     const x = k === 'fee' ? { v: r.fee, pg: r.pg } : r.it[k]
     const meuAdmin = admins.find(a => a.id === profile?.id)
+    if (k === 'darf' && r.guias) {
+      setForm({ u: meuAdmin ? meuAdmin.id : (admins[0]?.id || ''), g: r.guias.map(g => ({ id: g.id, v: String(g.valor), d: g.data ? String(g.data).slice(0, 10) : '', pago: g.pago })) })
+      setCur({ r, k }); return
+    }
     setForm({ d: x.pg?.d ? String(x.pg.d).slice(0, 10) : (k === 'fee' ? '' : hoje), v: String(x.v), u: meuAdmin ? meuAdmin.id : (admins[0]?.id || '') })
     setCur({ r, k })
+  }
+
+  async function salvarGuias() {
+    if (!cur || salvando || !podeEditar) return
+    const { r } = cur
+    const lista = form.g.map(g => ({ id: g.id, valor: Number(String(g.v).replace(',', '.')), data: g.d || null }))
+    if (lista.some(g => !Number.isFinite(g.valor) || g.valor < 0)) { avisar('Valor inválido'); return }
+    if (!form.u) { avisar('Escolha o usuário que está alterando'); return }
+    setSalvando(true)
+    const { data, error } = await supabase.rpc('quadro_fin_darf_salvar', { p_posdef: r.id, p_guias: lista, p_usuario: form.u })
+    setSalvando(false)
+    if (error || !data?.ok) { avisar(error?.message || data?.erro || 'Não foi possível salvar'); return }
+    setDados(d => d && ({ ...d, linhas: d.linhas.map(l => (l.id !== r.id ? l : { ...l, guias: data.guias || l.guias })) }))
+    setCur(null)
+    avisar(data.alteradas ? 'DARF atualizada aqui e no Protocolo · totais atualizados' : 'Nada mudou')
   }
 
   async function salvar(pago) {
@@ -258,23 +312,27 @@ export default function QuadroFinanceiro() {
     if (k === 'darf' && r.semDarf && !x.v) return <td key={k} className="neu" style={{ color: 'var(--mut)' }}>—</td>
     if (k === 'darf' && !x.v) return <td key={k} className="cl neu" style={{ color: 'var(--mut)' }} onClick={() => abrir(r, k)} title="Lançar DARF">—</td>
     return (
-      <td key={k} className={`cl ${x.pg ? 'ok' : 'no'}`} onClick={() => abrir(r, k)}>
+      <td key={k} className={`cl ${x.pg ? 'ok' : r.noPrazo ? 'neu' : 'no'}`} onClick={() => abrir(r, k)}>
         {brl(x.v)}{x.pg && <small>pago {br(x.pg.d)}</small>}
       </td>
     )
   }
 
-  const rotPer = ({ all: 'Todo o período', dia: `Hoje · ${brAno(hoje)}`, sem: `${brAno(segunda(hoje))} a ${brAno(somaDias(segunda(hoje), 6))}`, mes: `${MESES[Number(hoje.slice(5, 7)) - 1].replace(/^./, c => c.toUpperCase())}/${hoje.slice(0, 4)}` })[P]
+  const rotPer = ({ all: 'Todo o período', dia: `Hoje · ${brAno(hoje)}`, sem: `${brAno(segunda(hoje))} a ${brAno(somaDias(segunda(hoje), 6))}`, mes: `${MESES[Number(hoje.slice(5, 7)) - 1].replace(/^./, c => c.toUpperCase())}/${hoje.slice(0, 4)}`,
+    per: PD.de && PD.ate ? `${brAno(PD.de)} a ${brAno(PD.ate)}` : PD.de ? `A partir de ${brAno(PD.de)}` : PD.ate ? `Até ${brAno(PD.ate)}` : 'Período: escolha as datas' })[P]
   const nomeTime = times.find(t => t[0] === FE)?.[1]
   const nomeVend = vendedores.find(v => v[0] === FV)?.[1]
 
+  const pct = (a, b) => (b ? Math.max(0, Math.min(100, Math.round(a / b * 100))) : 0)
+  // [titulo, valor, classe, linha de baixo, cor do topo, % da barra (ou null)]
   const K = [
-    ['Total de honorário', S.fee, '', `${L.length} clientes`],
-    ['Recebido até agora', S.rec, 'g', `${S.fee ? Math.round(S.rec / S.fee * 100) : 0}% do honorário`],
-    ['Inadimplência de honorário', inad, 'r', `${L.filter(r => !r.pg).length} clientes sem pagar`],
-    ['Já pago (equipe e DARF)', out, '', `falta pagar ${brl(dev)}`],
-    ['Lucro (caixa)', sobra, 'e', 'recebido − já pago'],
-    ['Lucro (previsto)', S.emp, 'e', 'lucro sobre todo o honorário'],
+    ['💼 Total de honorário', S.fee, '', `${L.length} clientes`, '#6b7280', null],
+    ['✅ Recebido até agora', S.rec, 'g', `${pct(S.rec, S.fee)}% do honorário`, '#16a34a', pct(S.rec, S.fee)],
+    ['⏳ Inadimplência de honorário', inad, 'r', `${atras.length} atrasados · ${brl(aReceber)} a receber no prazo`, '#dc2626', pct(inad, S.fee)],
+    ['💸 Já pago à equipe', outEq, '', `falta pagar ${brl(devEq)}`, '#7c3aed', pct(outEq, outEq + devEq)],
+    ['🧾 DARF paga', S.darfp, '', S.darf ? `falta pagar ${brl(S.darf - S.darfp)} · total ${brl(S.darf)}` : 'nenhuma DARF no filtro', '#a16207', S.darf ? pct(S.darfp, S.darf) : null],
+    ['🏦 Lucro (caixa)', sobra, 'e', 'recebido − equipe − DARF pagos', '#2563eb', null],
+    ['📈 Lucro (previsto)', S.emp, 'e', `margem ${pct(S.emp, S.fee)}% do honorário`, '#1e40af', null],
   ]
 
   let corpo = []
@@ -286,7 +344,7 @@ export default function QuadroFinanceiro() {
     const e = empR(r)
     corpo.push(
       <tr key={r.id}>
-        <td className={`cl ${r.pg ? 'ok' : 'no'}`} onClick={() => abrir(r, 'fee')}><b>{r.n}</b><small>{r.tn}</small></td>
+        <td className={`cl nm ${r.pg ? 'ok' : r.noPrazo ? 'neu' : 'no'}`} onClick={() => abrir(r, 'fee')} title={r.n}><b>{r.n}</b><small>{r.tn}</small></td>
         <td className="neu"><span className={`fp ${r.f}`}>{r.f}</span></td>
         <td className="neu">{r.s}</td>
         {cell(r, 'fee')}
@@ -303,17 +361,27 @@ export default function QuadroFinanceiro() {
   return (
     <div className="qf" ref={flashRef}>
       <style>{CSS}</style>
-      <h1>💰 Painel Financeiro · Mãe Retroativo</h1>
-      <div className="sub">{rotPer} · {nomeVend ? 'Vendedor ' + nomeVend : nomeTime || 'Todas as equipes e vendedores'}
+      <h1>💰 Quadro Financeiro · Mãe Retroativo</h1>
+      <div className="sub">{rotPer} · {FEmp ? EMPRESAS.find(x => x[0] === FEmp)[1] : 'KR + RT CRÉDITOS'} · {nomeVend ? 'Vendedor ' + nomeVend : nomeTime || 'Todas as equipes e vendedores'}
         {FS ? ' · ' + STATUS.find(x => x[0] === FS)?.[1] : ''}{FF ? ' · ' + FF : ''}{Q.trim() ? ` · busca "${Q.trim()}"` : ''}</div>
       <div className="bar">
-        {[['dia', 'Hoje'], ['sem', 'Semana'], ['mes', 'Mês'], ['all', 'Todo período']].map(([k, t]) => (
+        {[['dia', 'Hoje'], ['sem', 'Semana'], ['mes', 'Mês'], ['all', 'Todo período'], ['per', 'Entre datas']].map(([k, t]) => (
           <button key={k} className={`pill${P === k ? ' on' : ''}`} onClick={() => setP(k)}>{t}</button>
         ))}
-        <select value={FE} onChange={e => { setFE(e.target.value); setFV('') }}>
-          <option value="">Equipe: Todos</option>
-          {times.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+        {P === 'per' && (<>
+          <input type="date" className="dt" value={PD.de} max={PD.ate || undefined} onChange={e => setPD(x => ({ ...x, de: e.target.value }))} title="De" />
+          <span style={{ color: 'var(--mut)', fontSize: 13 }}>até</span>
+          <input type="date" className="dt" value={PD.ate} min={PD.de || undefined} onChange={e => setPD(x => ({ ...x, ate: e.target.value }))} title="Até" />
+        </>)}
+        <select value={FEmp} onChange={e => { setFEmp(e.target.value); setFE(''); setFV('') }}>
+          {EMPRESAS.map(([k, n]) => <option key={k} value={k}>Empresa: {n}</option>)}
         </select>
+        {FEmp !== 'rt' && (
+          <select value={FE} onChange={e => { setFE(e.target.value); setFV('') }}>
+            <option value="">Equipe: Todos</option>
+            {times.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+          </select>
+        )}
         <select value={FV} onChange={e => setFV(e.target.value)}>
           <option value="">Vendedor: Todos</option>
           {vendedores.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
@@ -334,7 +402,7 @@ export default function QuadroFinanceiro() {
       <div className="card">
         <div className="wrap"><table>
           <thead><tr>
-            <th>Cliente</th><th>Forma pgto</th><th>Vendedor</th><th>Honorário</th><th>Comissão vendedor</th>
+            <th>Cliente</th><th>Forma pgto</th><th>Vendedor</th><th>Honorário</th><th title="Comissão do vendedor">Vendedor</th>
             <th>Fabio</th><th>Bruno</th><th>Maithe</th><th>Karol</th><th>DARF</th><th>Lucro</th>
           </tr></thead>
           <tbody>
@@ -356,21 +424,61 @@ export default function QuadroFinanceiro() {
           </tfoot>
         </table></div>
         <div className="leg">
-          <i style={{ background: 'var(--ok)' }} />Pago<i style={{ background: 'var(--no)' }} />Não pago<i style={{ background: 'var(--emp)' }} />
+          <i style={{ background: 'var(--ok)' }} />Pago<i style={{ background: 'var(--no)' }} />Atrasado / não pago<i style={{ background: '#fff', border: '1px solid var(--bd)' }} />A pagar (no prazo)<i style={{ background: 'var(--emp)' }} />
           Lucro (azul, só leitura: ⏳ aguardando cliente · ✔ tudo liquidado)· cliente pago vem do Acompanhamento · Maithe fica verde sozinha quando o cliente paga · clique em qualquer célula para editar · DARF começa vazia: clique para lançar
         </div>
       </div>
 
       <div className="kp">
-        {K.map(k => <div key={k[0]} className={`k ${k[2]}`}><b>{k[0]}</b><span data-fl="1">{brl(k[1])}</span><i>{k[3]}</i></div>)}
+        {K.map(k => (
+          <div key={k[0]} className={`k ${k[2]}`} style={{ '--kc': k[4] }}>
+            <b>{k[0]}</b><span data-fl="1">{brl(k[1])}</span><i>{k[3]}</i>
+            {k[5] != null && <div className="br"><div style={{ width: `${k[5]}%` }} /></div>}
+          </div>
+        ))}
       </div>
       <div className="pp">
-        {KEYS.map(k => <div key={k}><b>{LBL[k]}</b>pago {brl(S[k + 'p'])}<br />a pagar {brl(S[k] - S[k + 'p'])}</div>)}
+        {KEYS.filter(k => k !== 'darf').map(k => (
+          <div key={k} className="pc">
+            <div className="t"><b>{LBL[k]}</b><em>{S[k] ? `${pct(S[k + 'p'], S[k])}% pago` : 'sem valor'}</em></div>
+            <div className="br"><div style={{ width: `${S[k] ? pct(S[k + 'p'], S[k]) : 0}%` }} /></div>
+            <div className="ln"><span>pago</span><b className="g" data-fl="1">{brl(S[k + 'p'])}</b></div>
+            <div className="ln"><span>a pagar</span><b className="r" data-fl="1">{brl(S[k] - S[k + 'p'])}</b></div>
+          </div>
+        ))}
       </div>
 
       <GraficoEvolucao linhas={linhas} times={times} hoje={hoje} />
 
-      {cur && x && (
+      {cur && cur.k === 'darf' && cur.r.guias && form.g && (
+        <div className="mod" onClick={e => { if (e.target === e.currentTarget) setCur(null) }}>
+          <div className="box">
+            <h3>DARF · {cur.r.n}</h3>
+            <p>Complementação de guia paga pela KR · vem do Protocolo. Mudar o valor aqui atualiza o Protocolo e o Acompanhamento.</p>
+            {form.g.map((g, i) => (
+              <div key={g.id} style={{ borderTop: i ? '1px solid var(--bd)' : 'none', paddingTop: i ? 8 : 0, marginTop: i ? 8 : 0 }}>
+                <label>Guia {form.g.length > 1 ? i + 1 : ''} · {g.pago ? 'paga' : 'vai pagar'} (Protocolo)</label>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input type="number" step="0.01" min="0" value={g.v} disabled={!podeEditar} title="Valor (R$)"
+                    onChange={e => setForm(f => ({ ...f, g: f.g.map((y, j) => (j === i ? { ...y, v: e.target.value } : y)) }))} />
+                  <input type="date" value={g.d} disabled={!podeEditar} title="Data do pagamento"
+                    onChange={e => setForm(f => ({ ...f, g: f.g.map((y, j) => (j === i ? { ...y, d: e.target.value } : y)) }))} />
+                </div>
+              </div>
+            ))}
+            <label>Usuário que está alterando</label>
+            <select value={form.u} disabled={!podeEditar} onChange={e => setForm(f => ({ ...f, u: e.target.value }))}>
+              {admins.map(a => <option key={a.id} value={a.id}>{a.nome}</option>)}
+            </select>
+            <p style={{ margin: '10px 0 0' }}>Pago ou "vai pagar" é marcado no Protocolo (pendência de complementação).{!podeEditar && <><br /><b>Só visualização.</b></>}</p>
+            <div className="ac">
+              {podeEditar && <button className="btn p" disabled={salvando} onClick={salvarGuias}>{salvando ? 'Salvando…' : 'Salvar valores'}</button>}
+              <button className="btn" onClick={() => setCur(null)}>{podeEditar ? 'Cancelar' : 'Fechar'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {cur && x && !(cur.k === 'darf' && cur.r.guias) && (
         <div className="mod" onClick={e => { if (e.target === e.currentTarget) setCur(null) }}>
           <div className="box">
             <h3>{LBL[cur.k]} · {cur.r.n}</h3>
@@ -421,6 +529,7 @@ function GraficoEvolucao({ linhas, times, hoje }) {
   const [grupo, setGrupo] = useState('data')     // data | semana | mes
   const [base, setBase] = useState('previsto')   // previsto | pago
   const [eq, setEq] = useState('')
+  const [empG, setEmpG] = useState('kr')   // nao chamar de 'emp': ja existe a funcao emp(r)
   const [jan, setJan] = useState('all')          // all | 90 | mes
   const [on, setOn] = useState(() => new Set(['fee', 'com', 'emp']))
   const [hover, setHover] = useState(null)
@@ -429,7 +538,7 @@ function GraficoEvolucao({ linhas, times, hoje }) {
   const pontos = useMemo(() => {
     const ini = jan === '90' ? somaDias(hoje, -90) : jan === 'mes' ? hoje.slice(0, 7) + '-01' : ''
     const m = new Map()
-    linhas.filter(r => (!eq || r.t === eq) && (!ini || r.d >= ini)).forEach(r => {
+    linhas.filter(r => (!empG || empresaDe(r.t) === empG) && (!eq || r.t === eq) && (!ini || r.d >= ini)).forEach(r => {
       const ch = grupo === 'mes' ? r.d.slice(0, 7) : grupo === 'semana' ? segunda(r.d) : r.d
       if (!m.has(ch)) m.set(ch, { ch, fee: 0, emp: 0, ...Object.fromEntries(KEYS.map(k => [k, 0])) })
       const p = m.get(ch)
@@ -442,7 +551,7 @@ function GraficoEvolucao({ linhas, times, hoje }) {
       }
     })
     return [...m.values()].sort((a, b) => (a.ch < b.ch ? -1 : 1))
-  }, [linhas, grupo, base, eq, jan, hoje])
+  }, [linhas, grupo, base, empG, eq, jan, hoje])
 
   const rot = (ch) => (grupo === 'mes' ? `${MESES[Number(ch.slice(5, 7)) - 1]}/${ch.slice(2, 4)}` : grupo === 'semana' ? `sem ${br(ch)}` : br(ch))
   const ativas = SERIES.filter(s => on.has(s.k))
@@ -476,10 +585,15 @@ function GraficoEvolucao({ linhas, times, hoje }) {
         <select value={jan} onChange={e => setJan(e.target.value)}>
           <option value="all">Todo período</option><option value="90">Últimos 90 dias</option><option value="mes">Mês atual</option>
         </select>
-        <select value={eq} onChange={e => setEq(e.target.value)}>
-          <option value="">Equipe: Todos</option>
-          {times.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+        <select value={empG} onChange={e => { setEmpG(e.target.value); setEq('') }}>
+          {EMPRESAS.map(([k, n]) => <option key={k} value={k}>Empresa: {n}</option>)}
         </select>
+        {empG !== 'rt' && (
+          <select value={eq} onChange={e => setEq(e.target.value)}>
+            <option value="">Equipe: Todos</option>
+            {times.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+          </select>
+        )}
       </div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
         {SERIES.map(s => (
