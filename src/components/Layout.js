@@ -596,6 +596,11 @@ export default function Layout({ children, page, setPage }) {
   if (profile?.posdef_papel && !nav.some(n => n.key === 'posdef')) {
     nav = [...nav, { key: 'posdef', label: '📋 Acompanhamento de clientes' }]
   }
+  // 16/12/2026 (Bruno) — Rita (RH): Acompanhamento de clientes SO o Funil, so visualizacao. Mesma lista do App.js (IDS_POSDEF_SO_FUNIL).
+  // Nao ganha Inadimplencia nem Painel do vendedor (ela nao tem posdef_papel).
+  if (['bfbbea6d-bd7b-4f31-b896-74d92f0594f8'].includes(profile?.id) && !nav.some(n => n.key === 'posdef')) {
+    nav = [...nav, { key: 'posdef', label: '📋 Acompanhamento de clientes' }]
+  }
   // 25/11/2026 (Bruno) — PAINEL DE INADIMPLENCIA: mesma turma do Acompanhamento + admin. Mesma regra do App.js.
   if ((profile?.posdef_papel || profile?.role === 'admin') && !nav.some(n => n.key === 'inadimplencia')) {
     const i = nav.findIndex(n => n.key === 'posdef')
