@@ -1,0 +1,517 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { supabase } from '../lib/supabase'
+import { useAuth } from '../lib/AuthContext'
+
+// ===== PAINEL FINANCEIRO · MAE RETROATIVO (16/12/2026, Bruno; nasceu como "Quadro Financeiro") =====
+// Layout igual ao prototipo aprovado (Quadro Financeiro · Mae Retroativo.html) + coluna DARF + grafico de evolucao.
+// Dados: Acompanhamento de clientes (posdef_casos com data de pagamento) via RPC quadro_fin_lista.
+// Cliente, forma de pagamento, equipe e vendedor vem do sistema (so leitura). Editavel no pop-up:
+// Honorario, Comissao vendedor, Fabio, Bruno, Maithe, Karol e DARF (valor e pago/nao pago).
+// O que e editado aqui fica SO no quadro (tabela quadro_fin_itens) e nao mexe no Acompanhamento.
+// 16/12/2026 (Bruno): "Empresa" virou "Lucro". DARF desconta do lucro. Cliente pagou + data vem SEMPRE do
+// Acompanhamento (sincronizado); no honorario o quadro so ajusta o valor. Haru so visualiza.
+// 16/12/2026 (Bruno): honorario alterado aqui ATUALIZA o Acompanhamento (posdef_casos.honorario_valor) — o banco faz.
+// Acesso: admin + Haru (o banco confere de novo). "Usuario que esta alterando" = so admins.
+// Valores de comissao: configuraveis (fin_times.comissao_contrato + app_config quadro_fin_regras).
+
+const KEYS = ['com', 'fabio', 'bruno', 'maithe', 'karol', 'darf']
+const LBL = { fee: 'Honorário', com: 'Comissão vendedor', fabio: 'Fabio', bruno: 'Bruno', maithe: 'Maithe', karol: 'Karol', darf: 'DARF', emp: 'Lucro' }
+const RECARGA_MS = 30000
+
+const CSS = `
+.qf{--bg:#ffffff;--card:#fff;--tx:#1f2937;--mut:#6b7280;--bd:#e5e7eb;--hd:#f3f4f6;--ok:#d9f4e1;--okt:#166534;--no:#fdeaea;--not:#991b1b;--emp:#dbeafe;--empt:#1e40af;--pri:#374151;
+ background:var(--bg);color:var(--tx);font:14px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:16px;border-radius:16px;color-scheme:light}
+.qf *{box-sizing:border-box}
+.qf h1{font-size:22px;margin:0}.qf .sub{color:var(--mut);font-size:13px;margin:2px 0 12px}
+.qf .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.qf .pill,.qf select,.qf .btn{border:1px solid var(--bd);background:var(--card);color:var(--tx);border-radius:12px;padding:8px 14px;font:inherit;font-weight:600;cursor:pointer}
+.qf .pill.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+.qf select{font-weight:500}
+.qf .busca{border:1px solid var(--bd);background:var(--card);color:var(--tx);border-radius:12px;padding:8px 14px;font:inherit;font-weight:500;min-width:240px;flex:1 1 240px;max-width:360px}
+.qf .busca:focus{outline:2px solid var(--pri);outline-offset:-1px}
+.qf .card{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:12px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.qf .wrap{overflow:auto;max-height:min(844px,72vh);border-radius:10px;border:1px solid var(--bd)}
+.qf table{border-collapse:separate;border-spacing:0;width:100%;min-width:1120px}
+.qf th{position:sticky;top:0;background:var(--hd);z-index:2;text-align:right;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);padding:10px 10px;border-bottom:1px solid var(--bd)}
+.qf td{padding:0 10px;height:40px;border-bottom:1px solid var(--bd);text-align:right;white-space:nowrap}
+.qf th:nth-child(-n+3),.qf td:nth-child(-n+3){text-align:left}
+.qf tr.gh td{background:var(--hd);font-weight:700;font-size:12px;height:30px;color:var(--mut)}
+.qf .fp{font-size:11px;font-weight:700;padding:3px 8px;border-radius:8px}.qf .fp.PREVSEMPRE{background:#ede9fe;color:#5b21b6}.qf .fp.MANUAL{background:#fef3c7;color:#92400e}
+.qf td.cl{cursor:pointer;transition:filter .15s}.qf td.cl:hover{filter:brightness(.95);outline:2px solid var(--pri);outline-offset:-2px}
+.qf .ok{background:var(--ok);color:var(--okt)}.qf .no{background:var(--no);color:var(--not)}.qf .emp{background:var(--emp);color:var(--empt);font-weight:600}
+.qf td small{display:block;font-size:10px;opacity:.75;line-height:1}
+.qf td.neu{background:var(--card)}
+.qf tfoot td{position:sticky;bottom:0;background:var(--hd);font-weight:700;height:36px;z-index:2}
+.qf tfoot tr.b td{bottom:36px}
+.qf .kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px}
+.qf .k{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.qf .k b{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)}
+.qf .k span{font-size:22px;font-weight:700}.qf .k i{display:block;font-style:normal;font-size:12px;color:var(--mut)}
+.qf .k.g span{color:var(--okt)}.qf .k.r span{color:var(--not)}.qf .k.e span{color:var(--empt)}
+.qf .fl{animation:qffl .8s}@keyframes qffl{0%{background:#fde68a;color:#000}100%{}}
+.qf .pp{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:10px}
+.qf .pp div{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:8px 10px;font-size:12px}.qf .pp b{display:block;font-size:13px}
+.qf .mod{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:2000;padding:16px}
+.qf .box{background:var(--card);border-radius:16px;padding:18px;width:100%;max-width:380px}
+.qf .box h3{margin:0 0 2px;font-size:17px}.qf .box p{margin:0 0 12px;color:var(--mut);font-size:12px}
+.qf .box label{display:block;font-size:12px;font-weight:600;margin:10px 0 4px}
+.qf .box input,.qf .box select{width:100%;padding:9px 10px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font:inherit}
+.qf .box input:disabled,.qf .box select:disabled{background:#f9fafb;color:var(--mut)}
+.qf .ac{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}.qf .ac .btn{flex:1}
+.qf .btn.p{background:#16a34a;color:#fff;border-color:#16a34a}.qf .btn.d{color:var(--not)}
+.qf .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:#111827;color:#fff;padding:10px 16px;border-radius:12px;font-size:13px;transition:.3s;pointer-events:none;z-index:2100}
+.qf .leg{font-size:12px;color:var(--mut);margin-top:8px}.qf .leg i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin:0 4px 0 10px}
+.qf .gr{margin-top:12px}.qf .gr h2{font-size:16px;margin:0}.qf .gr .sub{margin:2px 0 10px}
+.qf .chip{border:1px solid var(--bd);background:var(--card);color:var(--mut);border-radius:999px;padding:5px 11px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.qf .chip.on{color:var(--tx);border-color:#cbd5e1;background:#f8fafc}.qf .chip .dot{width:9px;height:9px;border-radius:999px}
+.qf .tip{position:absolute;pointer-events:none;background:#111827;color:#fff;border-radius:10px;padding:8px 10px;font-size:12px;line-height:1.45;white-space:nowrap;z-index:5;box-shadow:0 6px 20px rgba(0,0,0,.18)}
+`
+
+// ---------- utilidades ----------
+const isoHoje = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10) }
+const brl = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 0, maximumFractionDigits: 2 })
+const br = (s) => (s ? String(s).slice(0, 10).split('-').reverse().slice(0, 2).join('/') : '')
+const brAno = (s) => (s ? String(s).slice(0, 10).split('-').reverse().join('/') : '')
+const segunda = (iso) => { const d = new Date(iso + 'T12:00:00'); const w = (d.getDay() + 6) % 7; d.setDate(d.getDate() - w); return d.toISOString().slice(0, 10) }
+const somaDias = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10) }
+// status do lead: os mesmos nomes do Acompanhamento de clientes
+const STATUS = [['prevsempre', 'PrevSempre'], ['aguardando_pagamento', 'Aguardando receber'], ['atrasado', 'Pagamento atrasado'], ['baixado', 'Cliente pagou']]
+const soDig = (t) => String(t || '').replace(/\D/g, '')
+const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim()
+const statusDe = (l, hoje) => (l.etapa === 'baixado' ? 'baixado' : l.etapa === 'prevsempre' ? 'prevsempre'
+  : String(l.data_pagamento).slice(0, 10) < hoje ? 'atrasado' : 'aguardando_pagamento')
+const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
+
+// valor padrao de cada pessoa pelas regras (configuraveis no banco)
+function valorPadrao(k, l, R) {
+  const t = l.time_chave
+  const prev = !!l.prevsempre
+  const zero = (lista) => (lista || []).includes(t)
+  if (k === 'com') {
+    const esp = (R.comissao_vendedor_especial || {})[t]
+    if (esp) return Number(prev ? esp.prevsempre : esp.manual) || 0
+    return Number((R.comissao_time || {})[t]) || 0
+  }
+  if (k === 'fabio') return zero(R.fabio?.zero_times) ? 0 : Number(R.fabio?.valor) || 0
+  if (k === 'bruno') return zero(R.bruno?.zero_times) ? 0 : Number(R.bruno?.valor) || 0
+  if (k === 'maithe') return (R.maithe?.so_prevsempre && !prev) ? 0 : Number(R.maithe?.valor) || 0
+  if (k === 'karol') return (R.karol?.so_times || []).includes(t) ? Number(R.karol?.valor) || 0 : 0
+  return 0 // darf: comeca vazio
+}
+
+// monta a linha com o que veio do Acompanhamento + o que foi editado no quadro
+function montar(l, R, hoje) {
+  const it = l.itens || {}
+  const feeIt = it.fee || {}
+  const feePago = !!l.cliente_pagou   // sempre do Acompanhamento
+  const feeOrig = l.honorario_original != null ? Number(l.honorario_original) : Number(R.honorario_padrao) || 0
+  const r = {
+    id: l.id, n: l.nome, t: l.time_chave, tn: l.time_nome, s: l.vendedora_nome, sid: l.vendedora_id,
+    d: String(l.data_pagamento).slice(0, 10), f: l.prevsempre ? 'PREVSEMPRE' : 'MANUAL',
+    st: statusDe(l, hoje), cpf: soDig(l.cpf), tel: soDig(l.telefone), busca: semAcento(l.nome),
+    feeOrig, origemSistema: l.honorario_original != null,
+    fee: feeIt.valor != null ? Number(feeIt.valor) : feeOrig,
+    pg: feePago ? { d: l.cliente_pago_em || null, u: 'Acompanhamento' } : null,
+    feeHist: feeIt.em ? { u: feeIt.por_nome, em: feeIt.em } : null,
+    it: {},
+  }
+  KEYS.forEach(k => {
+    const x = it[k] || {}
+    const v = x.valor != null ? Number(x.valor) : valorPadrao(k, l, R)
+    let pg = x.pago ? { d: x.pago_em, u: x.por_nome } : null
+    // Maithe fica paga sozinha quando o cliente paga (se ninguem mexeu nela no quadro)
+    if (k === 'maithe' && x.pago == null && r.pg && v) pg = { d: r.pg.d, u: 'Automático' }
+    r.it[k] = { v, pg, hist: x.em ? { u: x.por_nome, em: x.em } : null }
+  })
+  return r
+}
+const custoPrev = (r) => KEYS.reduce((a, k) => a + r.it[k].v, 0)
+const emp = (r) => r.fee - custoPrev(r)
+const empR = (r) => (r.pg ? r.fee : 0) - KEYS.reduce((a, k) => a + (r.it[k].pg ? r.it[k].v : 0), 0)
+
+export default function QuadroFinanceiro() {
+  const { profile } = useAuth()
+  const [dados, setDados] = useState(null)
+  const [erro, setErro] = useState('')
+  const [P, setP] = useState('all')
+  const [FE, setFE] = useState('')
+  const [FV, setFV] = useState('')
+  const [FS, setFS] = useState('')   // status do lead
+  const [FF, setFF] = useState('')   // forma de pagamento
+  const [Q, setQ] = useState('')     // busca: nome, CPF ou telefone
+  const [cur, setCur] = useState(null)
+  const [form, setForm] = useState({ d: '', v: '', u: '' })
+  const [salvando, setSalvando] = useState(false)
+  const [toast, setToast] = useState('')
+  const toastT = useRef(null)
+  const flashRef = useRef(null)
+
+  const carregar = useCallback(async () => {
+    const { data, error } = await supabase.rpc('quadro_fin_lista')
+    if (error || !data?.ok) { setErro(error?.message || data?.erro || 'Não foi possível carregar'); return }
+    setErro(''); setDados(data)
+  }, [])
+  useEffect(() => { carregar() }, [carregar])
+  // tempo real: o que mudar no Acompanhamento aparece aqui sozinho
+  useEffect(() => { const t = setInterval(() => { if (!document.hidden) carregar() }, RECARGA_MS); return () => clearInterval(t) }, [carregar])
+
+  const R = useMemo(() => dados?.regras || {}, [dados])
+  const hoje = isoHoje()
+  const linhas = useMemo(() => (dados?.linhas || []).map(l => montar(l, R, hoje)), [dados, R, hoje])
+  const admins = dados?.admins || []
+  const podeEditar = !!dados?.pode_editar
+
+  const times = useMemo(() => {
+    const m = new Map()
+    linhas.forEach(r => { if (!m.has(r.t)) m.set(r.t, r.tn) })
+    const ordem = (dados?.times || []).map(t => t.chave)
+    return [...m.entries()].sort((a, b) => (ordem.indexOf(a[0]) + 1 || 99) - (ordem.indexOf(b[0]) + 1 || 99))
+  }, [linhas, dados])
+  const vendedores = useMemo(() => {
+    const m = new Map()
+    linhas.filter(r => !FE || r.t === FE).forEach(r => { if (!m.has(r.sid)) m.set(r.sid, r.s) })
+    return [...m.entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1])))
+  }, [linhas, FE])
+
+  const inP = useCallback((r) => {
+    if (P === 'all') return true
+    if (P === 'dia') return r.d === hoje
+    if (P === 'sem') { const ini = segunda(hoje); return r.d >= ini && r.d <= somaDias(ini, 6) }
+    if (P === 'mes') return r.d.slice(0, 7) === hoje.slice(0, 7)
+    return true
+  }, [P, hoje])
+  // busca: nome sem acento e em qualquer ordem; CPF e telefone com ou sem mascara (telefone tambem com +55)
+  const casaBusca = useCallback((r) => {
+    const q = semAcento(Q)
+    if (!q) return true
+    if (/[a-z]/.test(q)) return q.split(' ').every(w => r.busca.includes(w))
+    let qd = soDig(Q)
+    if (qd.length >= 12 && qd.startsWith('55')) qd = qd.slice(2)
+    return (qd.length >= 3 && r.cpf.includes(qd)) || (qd.length >= 4 && r.tel.includes(qd))
+  }, [Q])
+  const L = useMemo(() => linhas.filter(r => inP(r) && (!FE || r.t === FE) && (!FV || r.sid === FV)
+      && (!FS || r.st === FS) && (!FF || r.f === FF) && casaBusca(r))
+    .sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : String(a.n).localeCompare(String(b.n)))), [linhas, inP, FE, FV, FS, FF, casaBusca])
+
+  const S = useMemo(() => {
+    const a = { fee: 0, rec: 0, emp: 0 }
+    KEYS.forEach(k => { a[k] = 0; a[k + 'p'] = 0 })
+    L.forEach(r => {
+      a.fee += r.fee; if (r.pg) a.rec += r.fee; a.emp += emp(r)
+      KEYS.forEach(k => { a[k] += r.it[k].v; if (r.it[k].pg) a[k + 'p'] += r.it[k].v })
+    })
+    return a
+  }, [L])
+  const out = KEYS.reduce((a, k) => a + S[k + 'p'], 0)
+  const dev = KEYS.reduce((a, k) => a + S[k] - S[k + 'p'], 0)
+  const inad = S.fee - S.rec
+  const sobra = S.rec - out
+
+  // numero que mudou pisca (rodape e cartoes)
+  useEffect(() => {
+    const raiz = flashRef.current
+    if (!raiz) return
+    raiz.querySelectorAll('[data-fl]').forEach(e => {
+      const novo = e.textContent
+      if (e.dataset.old && e.dataset.old !== novo) { e.classList.remove('fl'); void e.offsetWidth; e.classList.add('fl') }
+      e.dataset.old = novo
+    })
+  })
+
+  function avisar(t) { setToast(t); clearTimeout(toastT.current); toastT.current = setTimeout(() => setToast(''), 2200) }
+
+  function abrir(r, k) {
+    const x = k === 'fee' ? { v: r.fee, pg: r.pg } : r.it[k]
+    const meuAdmin = admins.find(a => a.id === profile?.id)
+    setForm({ d: x.pg?.d ? String(x.pg.d).slice(0, 10) : (k === 'fee' ? '' : hoje), v: String(x.v), u: meuAdmin ? meuAdmin.id : (admins[0]?.id || '') })
+    setCur({ r, k })
+  }
+
+  async function salvar(pago) {
+    if (!cur || salvando || !podeEditar) return
+    const { r, k } = cur
+    const v = Number(String(form.v).replace(',', '.'))
+    if (!Number.isFinite(v) || v < 0) { avisar('Valor inválido'); return }
+    if (!form.u) { avisar('Escolha o usuário que está alterando'); return }
+    setSalvando(true)
+    const { data, error } = await supabase.rpc('quadro_fin_salvar', {
+      p_posdef: r.id, p_item: k, p_pago: pago, p_valor: v, p_data: form.d || hoje, p_usuario: form.u,
+    })
+    setSalvando(false)
+    if (error || !data?.ok) { avisar(error?.message || data?.erro || 'Não foi possível salvar'); return }
+    // atualiza a tela na hora (sem esperar a recarga)
+    setDados(d => d && ({ ...d, linhas: d.linhas.map(l => (l.id !== r.id ? l : {
+      ...l, itens: data.itens || l.itens, ...(k === 'fee' && data.honorario != null ? { honorario_original: data.honorario } : {}),
+    })) }))
+    setCur(null)
+    if (k === 'fee') avisar('Honorário atualizado aqui e no Acompanhamento · totais atualizados')
+    else avisar(pago ? `${LBL[k]} pago · totais atualizados` : `${LBL[k]} voltou para a pagar`)
+  }
+
+  function cell(r, k) {
+    const x = k === 'fee' ? { v: r.fee, pg: r.pg } : r.it[k]
+    // valor zero = pessoa nao ganha nesse cliente: neutro e nao clicavel (DARF sempre abre, comeca vazio)
+    if (k !== 'fee' && !x.v && !(k === 'darf' && !x.pg)) return <td key={k} className="neu" style={{ color: 'var(--mut)' }}>—</td>
+    if (k === 'darf' && !x.v) return <td key={k} className="cl neu" style={{ color: 'var(--mut)' }} onClick={() => abrir(r, k)} title="Lançar DARF">—</td>
+    return (
+      <td key={k} className={`cl ${x.pg ? 'ok' : 'no'}`} onClick={() => abrir(r, k)}>
+        {brl(x.v)}{x.pg && <small>pago {br(x.pg.d)}</small>}
+      </td>
+    )
+  }
+
+  const rotPer = ({ all: 'Todo o período', dia: `Hoje · ${brAno(hoje)}`, sem: `${brAno(segunda(hoje))} a ${brAno(somaDias(segunda(hoje), 6))}`, mes: `${MESES[Number(hoje.slice(5, 7)) - 1].replace(/^./, c => c.toUpperCase())}/${hoje.slice(0, 4)}` })[P]
+  const nomeTime = times.find(t => t[0] === FE)?.[1]
+  const nomeVend = vendedores.find(v => v[0] === FV)?.[1]
+
+  const K = [
+    ['Total de honorário', S.fee, '', `${L.length} clientes`],
+    ['Recebido até agora', S.rec, 'g', `${S.fee ? Math.round(S.rec / S.fee * 100) : 0}% do honorário`],
+    ['Inadimplência de honorário', inad, 'r', `${L.filter(r => !r.pg).length} clientes sem pagar`],
+    ['Já pago (equipe e DARF)', out, '', `falta pagar ${brl(dev)}`],
+    ['Lucro (caixa)', sobra, 'e', 'recebido − já pago'],
+    ['Lucro (previsto)', S.emp, 'e', 'lucro sobre todo o honorário'],
+  ]
+
+  let corpo = []
+  L.forEach((r, j) => {
+    if (j === 0 || L[j - 1].d !== r.d) {
+      const n = L.filter(x => x.d === r.d).length
+      corpo.push(<tr key={'g' + r.d} className="gh"><td colSpan={11}>📅 Pagamento em {brAno(r.d)} · {n} {n === 1 ? 'cliente' : 'clientes'}</td></tr>)
+    }
+    const e = empR(r)
+    corpo.push(
+      <tr key={r.id}>
+        <td className={`cl ${r.pg ? 'ok' : 'no'}`} onClick={() => abrir(r, 'fee')}><b>{r.n}</b><small>{r.tn}</small></td>
+        <td className="neu"><span className={`fp ${r.f}`}>{r.f}</span></td>
+        <td className="neu">{r.s}</td>
+        {cell(r, 'fee')}
+        {KEYS.map(k => cell(r, k))}
+        <td className="emp" style={e < 0 ? { color: 'var(--not)' } : undefined}>
+          {brl(e)}{!r.pg ? ' ⏳' : KEYS.every(k => !r.it[k].v || r.it[k].pg) ? ' ✔' : ''}
+        </td>
+      </tr>,
+    )
+  })
+
+  const x = cur ? (cur.k === 'fee' ? { v: cur.r.fee, pg: cur.r.pg, hist: cur.r.feeHist } : cur.r.it[cur.k]) : null
+
+  return (
+    <div className="qf" ref={flashRef}>
+      <style>{CSS}</style>
+      <h1>💰 Painel Financeiro · Mãe Retroativo</h1>
+      <div className="sub">{rotPer} · {nomeVend ? 'Vendedor ' + nomeVend : nomeTime || 'Todas as equipes e vendedores'}
+        {FS ? ' · ' + STATUS.find(x => x[0] === FS)?.[1] : ''}{FF ? ' · ' + FF : ''}{Q.trim() ? ` · busca "${Q.trim()}"` : ''}</div>
+      <div className="bar">
+        {[['dia', 'Hoje'], ['sem', 'Semana'], ['mes', 'Mês'], ['all', 'Todo período']].map(([k, t]) => (
+          <button key={k} className={`pill${P === k ? ' on' : ''}`} onClick={() => setP(k)}>{t}</button>
+        ))}
+        <select value={FE} onChange={e => { setFE(e.target.value); setFV('') }}>
+          <option value="">Equipe: Todos</option>
+          {times.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+        </select>
+        <select value={FV} onChange={e => setFV(e.target.value)}>
+          <option value="">Vendedor: Todos</option>
+          {vendedores.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+        </select>
+        <select value={FS} onChange={e => setFS(e.target.value)}>
+          <option value="">Status: Todos</option>
+          {STATUS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+        </select>
+        <select value={FF} onChange={e => setFF(e.target.value)}>
+          <option value="">Forma pgto: Todas</option>
+          <option value="PREVSEMPRE">PREVSEMPRE</option><option value="MANUAL">MANUAL</option>
+        </select>
+        <input className="busca" value={Q} onChange={e => setQ(e.target.value)} placeholder="Buscar nome, CPF ou telefone" />
+      </div>
+
+      {erro && <div className="card" style={{ color: 'var(--not)', marginBottom: 12 }}>{erro}</div>}
+
+      <div className="card">
+        <div className="wrap"><table>
+          <thead><tr>
+            <th>Cliente</th><th>Forma pgto</th><th>Vendedor</th><th>Honorário</th><th>Comissão vendedor</th>
+            <th>Fabio</th><th>Bruno</th><th>Maithe</th><th>Karol</th><th>DARF</th><th>Lucro</th>
+          </tr></thead>
+          <tbody>
+            {!dados ? <tr><td colSpan={11} style={{ textAlign: 'center', padding: 30 }}>Carregando…</td></tr>
+              : corpo.length ? corpo : <tr><td colSpan={11} style={{ textAlign: 'center', padding: 30 }}>Nenhum registro neste filtro</td></tr>}
+          </tbody>
+          <tfoot>
+            <tr className="b">
+              <td>TOTAL ({L.length})</td><td></td><td></td><td data-fl="1">{brl(S.fee)}</td>
+              {KEYS.map(k => <td key={k} data-fl="1">{brl(S[k])}</td>)}
+              <td data-fl="1" style={{ color: 'var(--empt)' }}>{brl(S.emp)}</td>
+            </tr>
+            <tr>
+              <td>PAGO / RECEBIDO<small>Lucro = sobra em caixa</small></td><td></td><td></td>
+              <td data-fl="1" style={{ color: 'var(--okt)' }}>{brl(S.rec)}</td>
+              {KEYS.map(k => <td key={k} data-fl="1" style={{ color: 'var(--okt)' }}>{brl(S[k + 'p'])}</td>)}
+              <td data-fl="1" style={{ color: 'var(--empt)' }}>{brl(sobra)}</td>
+            </tr>
+          </tfoot>
+        </table></div>
+        <div className="leg">
+          <i style={{ background: 'var(--ok)' }} />Pago<i style={{ background: 'var(--no)' }} />Não pago<i style={{ background: 'var(--emp)' }} />
+          Lucro (azul, só leitura: ⏳ aguardando cliente · ✔ tudo liquidado)· cliente pago vem do Acompanhamento · Maithe fica verde sozinha quando o cliente paga · clique em qualquer célula para editar · DARF começa vazia: clique para lançar
+        </div>
+      </div>
+
+      <div className="kp">
+        {K.map(k => <div key={k[0]} className={`k ${k[2]}`}><b>{k[0]}</b><span data-fl="1">{brl(k[1])}</span><i>{k[3]}</i></div>)}
+      </div>
+      <div className="pp">
+        {KEYS.map(k => <div key={k}><b>{LBL[k]}</b>pago {brl(S[k + 'p'])}<br />a pagar {brl(S[k] - S[k + 'p'])}</div>)}
+      </div>
+
+      <GraficoEvolucao linhas={linhas} times={times} hoje={hoje} />
+
+      {cur && x && (
+        <div className="mod" onClick={e => { if (e.target === e.currentTarget) setCur(null) }}>
+          <div className="box">
+            <h3>{LBL[cur.k]} · {cur.r.n}</h3>
+            <p>{cur.k === 'fee'
+              ? `Vendedor: ${cur.r.s} · ${cur.r.tn} · ${cur.r.f} · pgto ${brAno(cur.r.d)}`
+              : `Honorário do cliente: ${brl(cur.r.fee)}`}</p>
+            <label>Data do pagamento{cur.k === 'fee' ? ' (do Acompanhamento)' : ''}</label>
+            <input type="date" value={form.d} disabled={cur.k === 'fee' || !podeEditar} onChange={e => setForm(f => ({ ...f, d: e.target.value }))} />
+            <label>Valor (R$)</label>
+            <input type="number" step="0.01" min="0" value={form.v} disabled={!podeEditar} onChange={e => setForm(f => ({ ...f, v: e.target.value }))} />
+            {cur.k === 'fee' && (
+              <p style={{ margin: '6px 0 0' }}>
+                {cur.r.origemSistema ? `Valor no Acompanhamento: ${brl(cur.r.feeOrig)}` : `Sem valor no Acompanhamento · padrão ${brl(cur.r.feeOrig)}`} · mudar aqui atualiza o Acompanhamento
+              </p>
+            )}
+            <label>Usuário que está alterando</label>
+            <select value={form.u} disabled={!podeEditar} onChange={e => setForm(f => ({ ...f, u: e.target.value }))}>
+              {admins.map(a => <option key={a.id} value={a.id}>{a.nome}</option>)}
+            </select>
+            <p style={{ margin: '10px 0 0' }}>
+              {cur.k === 'fee' && (x.pg ? `Cliente pagou em ${brAno(x.pg.d)} (Acompanhamento). ` : 'Cliente ainda não pagou (Acompanhamento). ')}
+              {x.hist ? `Última alteração: ${x.hist.u} em ${brAno(String(x.hist.em).slice(0, 10))}`
+                : cur.k !== 'fee' ? (x.pg ? `Pago em ${brAno(x.pg.d)}${x.pg.u ? ' · ' + x.pg.u : ''}` : 'Ainda não pago.') : ''}
+              {!podeEditar && <><br /><b>Só visualização.</b></>}
+            </p>
+            <div className="ac">
+              {podeEditar && (cur.k === 'fee'
+                ? <button className="btn p" disabled={salvando} onClick={() => salvar(null)}>{salvando ? 'Salvando…' : 'Salvar valor'}</button>
+                : <button className="btn p" disabled={salvando} onClick={() => salvar(true)}>{salvando ? 'Salvando…' : x.pg ? 'Salvar alterações' : 'Salvar como pago'}</button>)}
+              {podeEditar && cur.k !== 'fee' && x.pg && <button className="btn d" disabled={salvando} onClick={() => salvar(false)}>Marcar não pago</button>}
+              <button className="btn" onClick={() => setCur(null)}>{podeEditar ? 'Cancelar' : 'Fechar'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  )
+}
+
+// ---------- grafico de evolucao (filtros proprios) ----------
+const SERIES = [
+  { k: 'fee', cor: '#2563eb' }, { k: 'com', cor: '#7c3aed' }, { k: 'fabio', cor: '#0891b2' }, { k: 'bruno', cor: '#ea580c' },
+  { k: 'maithe', cor: '#db2777' }, { k: 'karol', cor: '#65a30d' }, { k: 'darf', cor: '#a16207' }, { k: 'emp', cor: '#1e40af' },
+]
+
+function GraficoEvolucao({ linhas, times, hoje }) {
+  const [grupo, setGrupo] = useState('data')     // data | semana | mes
+  const [base, setBase] = useState('previsto')   // previsto | pago
+  const [eq, setEq] = useState('')
+  const [jan, setJan] = useState('all')          // all | 90 | mes
+  const [on, setOn] = useState(() => new Set(['fee', 'com', 'emp']))
+  const [hover, setHover] = useState(null)
+  const caixa = useRef(null)
+
+  const pontos = useMemo(() => {
+    const ini = jan === '90' ? somaDias(hoje, -90) : jan === 'mes' ? hoje.slice(0, 7) + '-01' : ''
+    const m = new Map()
+    linhas.filter(r => (!eq || r.t === eq) && (!ini || r.d >= ini)).forEach(r => {
+      const ch = grupo === 'mes' ? r.d.slice(0, 7) : grupo === 'semana' ? segunda(r.d) : r.d
+      if (!m.has(ch)) m.set(ch, { ch, fee: 0, emp: 0, ...Object.fromEntries(KEYS.map(k => [k, 0])) })
+      const p = m.get(ch)
+      if (base === 'previsto') {
+        p.fee += r.fee; KEYS.forEach(k => { p[k] += r.it[k].v }); p.emp += emp(r)
+      } else {
+        if (r.pg) p.fee += r.fee
+        KEYS.forEach(k => { if (r.it[k].pg) p[k] += r.it[k].v })
+        p.emp += empR(r)
+      }
+    })
+    return [...m.values()].sort((a, b) => (a.ch < b.ch ? -1 : 1))
+  }, [linhas, grupo, base, eq, jan, hoje])
+
+  const rot = (ch) => (grupo === 'mes' ? `${MESES[Number(ch.slice(5, 7)) - 1]}/${ch.slice(2, 4)}` : grupo === 'semana' ? `sem ${br(ch)}` : br(ch))
+  const ativas = SERIES.filter(s => on.has(s.k))
+  const W = 900, H = 260, ml = 64, mr = 16, mt = 14, mb = 30
+  const max = Math.max(1, ...pontos.flatMap(p => ativas.map(s => p[s.k])))
+  const min = Math.min(0, ...pontos.flatMap(p => ativas.map(s => p[s.k])))
+  const xs = (i) => ml + (pontos.length <= 1 ? (W - ml - mr) / 2 : i * (W - ml - mr) / (pontos.length - 1))
+  const ys = (v) => mt + (H - mt - mb) * (1 - (v - min) / (max - min || 1))
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map(f => min + (max - min) * f)
+  const curto = (v) => (Math.abs(v) >= 1000 ? `${(v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil` : Math.round(v).toLocaleString('pt-BR'))
+
+  function mover(e) {
+    if (!pontos.length) return
+    const box = caixa.current.getBoundingClientRect()
+    const xv = (e.clientX - box.left) * (W / box.width)
+    let i = 0, dmin = Infinity
+    pontos.forEach((_, j) => { const d = Math.abs(xs(j) - xv); if (d < dmin) { dmin = d; i = j } })
+    setHover({ i, left: (xs(i) / W) * box.width })
+  }
+  const alterna = (k) => setOn(s => { const n = new Set(s); if (n.has(k)) { if (n.size > 1) n.delete(k) } else n.add(k); return n })
+
+  return (
+    <div className="card gr">
+      <h2>📈 Evolução dos valores</h2>
+      <div className="sub">{base === 'previsto' ? 'Valores previstos' : 'Valores pagos / recebidos'} por {grupo === 'data' ? 'data de pagamento do cliente' : grupo === 'semana' ? 'semana' : 'mês'} · filtros próprios do gráfico</div>
+      <div className="bar" style={{ marginBottom: 8 }}>
+        {[['data', 'Por data'], ['semana', 'Por semana'], ['mes', 'Por mês']].map(([k, t]) => <button key={k} className={`pill${grupo === k ? ' on' : ''}`} onClick={() => setGrupo(k)}>{t}</button>)}
+        <select value={base} onChange={e => setBase(e.target.value)}>
+          <option value="previsto">Previsto</option><option value="pago">Pago / recebido</option>
+        </select>
+        <select value={jan} onChange={e => setJan(e.target.value)}>
+          <option value="all">Todo período</option><option value="90">Últimos 90 dias</option><option value="mes">Mês atual</option>
+        </select>
+        <select value={eq} onChange={e => setEq(e.target.value)}>
+          <option value="">Equipe: Todos</option>
+          {times.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+        </select>
+      </div>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+        {SERIES.map(s => (
+          <button key={s.k} className={`chip${on.has(s.k) ? ' on' : ''}`} onClick={() => alterna(s.k)}>
+            <span className="dot" style={{ background: on.has(s.k) ? s.cor : '#d1d5db' }} />{LBL[s.k]}
+          </button>
+        ))}
+      </div>
+      {!pontos.length ? <div style={{ textAlign: 'center', padding: 30, color: 'var(--mut)' }}>Sem dados neste filtro</div> : (
+        <div ref={caixa} style={{ position: 'relative' }} onMouseMove={mover} onMouseLeave={() => setHover(null)}>
+          <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block' }} role="img" aria-label="Evolução dos valores">
+            {ticks.map((v, i) => (
+              <g key={i}>
+                <line x1={ml} x2={W - mr} y1={ys(v)} y2={ys(v)} stroke="#eef0f3" />
+                <text x={ml - 8} y={ys(v) + 4} textAnchor="end" fontSize="11" fill="#6b7280">{curto(v)}</text>
+              </g>
+            ))}
+            {pontos.map((p, i) => (pontos.length <= 12 || i % Math.ceil(pontos.length / 12) === 0) && (
+              <text key={p.ch} x={xs(i)} y={H - 8} textAnchor="middle" fontSize="11" fill="#6b7280">{rot(p.ch)}</text>
+            ))}
+            {hover && <line x1={xs(hover.i)} x2={xs(hover.i)} y1={mt} y2={H - mb} stroke="#9ca3af" strokeDasharray="3 3" />}
+            {ativas.map(s => (
+              <g key={s.k}>
+                <polyline fill="none" stroke={s.cor} strokeWidth="2" strokeLinejoin="round" points={pontos.map((p, i) => `${xs(i)},${ys(p[s.k])}`).join(' ')} />
+                {pontos.map((p, i) => <circle key={i} cx={xs(i)} cy={ys(p[s.k])} r={hover?.i === i ? 4.5 : 3} fill={s.cor} stroke="#fff" strokeWidth="1.5" />)}
+              </g>
+            ))}
+          </svg>
+          {hover && (
+            <div className="tip" style={{ left: Math.min(Math.max(hover.left + 12, 0), (caixa.current?.offsetWidth || 600) - 200), top: 8 }}>
+              <b>{rot(pontos[hover.i].ch)}</b>
+              {ativas.map(s => <div key={s.k}><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 9, background: s.cor, marginRight: 6 }} />{LBL[s.k]}: {brl(pontos[hover.i][s.k])}</div>)}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
