@@ -354,6 +354,9 @@ const IDS_PAINEL_LEADS = ['7190e7cc-01e2-4f05-95a3-b6e119d9537f'] // Guilherme H
 // 04/12/2026 (Bruno): quem abre a Mesa da Advogada sem ser advogada/admin (quadro de consultas no Gerid). Mesma lista do Layout.js.
 // So abre a tela: decidir lead continua so advogada/admin (o banco confere em advogada_decidir).
 const IDS_MESA_ADVOGADA_EXTRA = ['7190e7cc-01e2-4f05-95a3-b6e119d9537f'] // Guilherme Haru (Supervisão)
+// 16/12/2026 (Bruno): Acompanhamento de clientes SO o Funil, so visualizacao. Mesma lista do Layout.js e do PosDeferimento.js.
+// O banco confere de novo: app_config posdef_so_ver (ve os casos, nao age).
+const IDS_POSDEF_SO_FUNIL = ['bfbbea6d-bd7b-4f31-b896-74d92f0594f8'] // Rita (RH)
 
 function paginaPermitida(profile, page) {
   const role = profile.role
@@ -367,7 +370,7 @@ function paginaPermitida(profile, page) {
   // 29/10 (Bruno) — POS-DEFERIMENTO: quem tem profiles.posdef_papel (time que acompanha
   // carta de concessao, PrevSempre e pagamento) e o admin. No TOPO pelo mesmo motivo do
   // protocolo: vence o corte do SO RETROATIVO (o Leandro Souza acompanha as vendas dele).
-  if (page === 'posdef') return role === 'admin' || !!profile.posdef_papel
+  if (page === 'posdef') return role === 'admin' || !!profile.posdef_papel || IDS_POSDEF_SO_FUNIL.includes(profile.id)
   // 25/11/2026 (Bruno) — PAINEL DE INADIMPLENCIA: pagina propria, mesma turma do Acompanhamento. Mesma regra do Layout.js.
   if (page === 'inadimplencia') return role === 'admin' || !!profile.posdef_papel
   // 26/11/2026 (Bruno) — PAINEL DE LEADS (tabulacao obrigatoria): admin + Haru. Mesma lista do Layout.js; o banco confere de novo (app_config painel_leads_ids).
