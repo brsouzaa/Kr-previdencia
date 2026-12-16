@@ -256,6 +256,7 @@ const NAV_ADMIN = [
   { key: 'dash_retro', label: '📊 Dashboard Retroativo' },
   { key: 'novo_cliente', label: '➕ Novo cliente (digitar)' },
   { key: 'despesas', label: '📋 Despesas & Custos' },
+  { key: 'quadro_financeiro', label: '💰 Painel Financeiro' },   // 16/12/2026 (Bruno)
   { key: 'advogados', label: 'Advogados' },
   { key: 'funil', label: 'Funil' },
   { key: 'compras', label: 'Histórico' },
@@ -288,7 +289,7 @@ const NAV_ADMIN = [
 // ===== agrupamento visual do menu (só organização — não muda acesso) =====
 const GRUPO_DE = {
   dashboard: 'Gestão', dash_retro: 'Gestão', painel_financeiro: 'Gestão', metas_financeiras: 'Gestão',
-  despesas: 'Gestão', recebimentos: 'Gestão', financeiro: 'Gestão', metas: 'Gestão',
+  despesas: 'Gestão', quadro_financeiro: 'Gestão', recebimentos: 'Gestão', financeiro: 'Gestão', metas: 'Gestão',
   bi: 'Gestão', equipe: 'Gestão', advogados: 'Gestão', funil: 'Gestão',
   compras: 'Gestão', reposicoes: 'Gestão', meulink: 'Gestão',
   painel_vendas: 'Gestão', validacao_advogado: 'Gestão',
@@ -612,6 +613,10 @@ export default function Layout({ children, page, setPage }) {
     const i = nav.findIndex(n => n.key === 'revisao_ia_retroativo')
     const item = { key: 'painel_leads', label: '📨 Painel de leads' }
     nav = i >= 0 ? [...nav.slice(0, i + 1), item, ...nav.slice(i + 1)] : [...nav, item]
+  }
+  // 16/12/2026 (Bruno) — PAINEL FINANCEIRO (quadro_financeiro) para o Haru (so visualiza). Mesma lista do App.js (IDS_QUADRO_FIN_VER).
+  if (['7190e7cc-01e2-4f05-95a3-b6e119d9537f'].includes(profile?.id) && !nav.some(n => n.key === 'quadro_financeiro')) {
+    nav = [...nav, { key: 'quadro_financeiro', label: '💰 Painel Financeiro' }]
   }
   // 04/12/2026 (Bruno) — MESA DA ADVOGADA para o Haru (quadro de consultas no Gerid). Mesma lista do App.js (IDS_MESA_ADVOGADA_EXTRA).
   if (['7190e7cc-01e2-4f05-95a3-b6e119d9537f'].includes(profile?.id) && !nav.some(n => n.key === 'mesa_advogada')) {
