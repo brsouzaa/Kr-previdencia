@@ -334,17 +334,21 @@ function MinhaAuditoria({ uid }) {
   )
 }
 
+// 16/12/2026 (Bruno): toda venda validada desde o inicio conta; so o lead NOVO do periodo entra na conversao (entrega)
+const TIPO_ROT = { novo: 'Novo', retrabalho: 'Retrabalho (só venda)', busca_telefone: 'Busca por telefone (só venda)', lead_anterior: 'Lead anterior (só venda)', sem_lead: 'Sem lead (só venda)' }
+const rotTipo = (t) => TIPO_ROT[t] || 'Novo'
+
 function TabelaLeads({ itens }) {
   if (!itens) return <div style={{ fontSize: 12.5, color: '#64748b', marginTop: 8 }}>Carregando…</div>
-  if (!itens.length) return <div style={{ fontSize: 12.5, color: '#64748b', marginTop: 8 }}>Nenhum lead novo no período.</div>
+  if (!itens.length) return <div style={{ fontSize: 12.5, color: '#64748b', marginTop: 8 }}>Nenhum lead novo nem venda no período.</div>
   return (
     <div style={{ marginTop: 8, border: '1px solid #e5e7eb', borderRadius: 12, overflowX: 'auto', maxHeight: 320 }}>
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
         <thead><tr style={{ background: '#f8fafc', textAlign: 'left' }}>{['Lead', 'Tipo', 'Vendedor(a)', 'CPF', 'Recebido', 'Contrato validado'].map(h => <th key={h} style={{ padding: '7px 10px', fontWeight: 800, color: '#334155', position: 'sticky', top: 0, background: '#f8fafc' }}>{h}</th>)}</tr></thead>
-        <tbody>{itens.map(it => (
-          <tr key={it.lead_id} style={{ borderTop: '1px solid #f1f5f9', background: it.conta ? '#f0fdf4' : '#fff' }}>
-            <td style={{ padding: '6px 10px' }}>{it.nome || '—'} <span style={{ color: '#94a3b8' }}>#{it.lead_id}</span></td>
-            <td style={{ padding: '6px 10px', color: it.tipo === 'retrabalho' ? '#b45309' : '#334155' }}>{it.tipo === 'retrabalho' ? 'Retrabalho (só venda)' : 'Novo'}</td>
+        <tbody>{itens.map((it, i) => (
+          <tr key={`${it.lead_id || 'v'}-${it.cliente_id || i}`} style={{ borderTop: '1px solid #f1f5f9', background: it.conta ? '#f0fdf4' : '#fff' }}>
+            <td style={{ padding: '6px 10px' }}>{it.nome || '—'} {it.lead_id && <span style={{ color: '#94a3b8' }}>#{it.lead_id}</span>}</td>
+            <td style={{ padding: '6px 10px', color: it.tipo && it.tipo !== 'novo' ? '#b45309' : '#334155' }}>{rotTipo(it.tipo)}</td>
             <td style={{ padding: '6px 10px' }}>{it.vendedor || '—'}</td>
             <td style={{ padding: '6px 10px', fontVariantNumeric: 'tabular-nums' }}>{it.cpf}</td>
             <td style={{ padding: '6px 10px' }}>{fmtDataHora(it.entregue_em)}</td>
@@ -366,11 +370,11 @@ function AuditoriaAdmin({ linhas, grupos }) {
     supabase.rpc('campanha_auditoria', { p_vendedor: vid }).then(({ data }) => setItens(data?.ok ? data.itens : []), () => setItens([]))
   }, [vid])
   const sel = linhas.find(l => l.vendedor_id === vid)
-  const novos = itens ? itens.filter(i => i.tipo !== 'retrabalho').length : 0   // retrabalho nao conta como entrega
+  const novos = itens ? itens.filter(i => (i.tipo || 'novo') === 'novo').length : 0   // so lead novo conta como entrega
   const val = itens ? itens.filter(i => i.conta).length : 0
   const copiar = async () => {
     const cab = 'Vendedor\tLead\tTipo\tNome\tCPF\tRecebido em\tContrato validado\tValidado em'
-    const txt = [cab, ...(itens || []).map(i => [i.vendedor || sel?.nome, i.lead_id, i.tipo === 'retrabalho' ? 'Retrabalho' : 'Novo', i.nome, i.cpf, fmtDataHora(i.entregue_em), i.conta ? 'SIM' : 'NÃO', i.validado_em ? fmtDataHora(i.validado_em) : ''].join('\t'))].join('\n')
+    const txt = [cab, ...(itens || []).map(i => [i.vendedor || sel?.nome, i.lead_id, rotTipo(i.tipo), i.nome, i.cpf, fmtDataHora(i.entregue_em), i.conta ? 'SIM' : 'NÃO', i.validado_em ? fmtDataHora(i.validado_em) : ''].join('\t'))].join('\n')
     try { await navigator.clipboard.writeText(txt); setCopiado(true); setTimeout(() => setCopiado(false), 2500) } catch (_) {}
   }
   return (
@@ -449,7 +453,7 @@ function ConfigAdmin({ cfg, onSalvo }) {
 function Regras({ cfg, grupos }) {
   return (
     <div style={{ fontSize: 12, color: '#475569', background: '#f8fafc', borderRadius: 12, padding: '10px 12px', lineHeight: 1.55 }}>
-      <b>Como funciona:</b> conversão = contratos <b>validados</b> ÷ leads <b>novos</b> recebidos na campanha{grupos.some(g => g.tipo === 'time') ? ' (na liderança, somando o time inteiro do líder)' : ''}. Lead de retrabalho não conta como entrega, mas a venda validada dele conta. Assinatura sem validação, cancelado e expirado não contam.
+      <b>Como funciona:</b> conversão = contratos <b>validados</b> ÷ leads <b>novos</b> recebidos na campanha{grupos.some(g => g.tipo === 'time') ? ' (na liderança, somando o time inteiro do líder)' : ''}. Toda venda validada a partir do início da campanha conta (lead novo, retrabalho, busca por telefone ou lead anterior); só os leads novos entram na conta da conversão, então retrabalho não atrapalha. Assinatura sem validação, cancelado e expirado não contam.
       Mínimo de <b>{cfg.conversao_minima}%</b> para premiar (abaixo disso não premia, nem em 1º) e pelo menos <b>{cfg.piso_leads_novos}</b> leads novos para entrar no ranking. Empate: ganha quem tem mais validados.
       {' '}{grupos.map(g => `${g.nome}: ${(g.premios || []).map((p, i) => `${i + 1}º ${reais(p)}`).join(', ')}`).join(' · ')}.
       {cfg.fim ? ` Vale até ${new Date(cfg.fim).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}{cfg.pagamento ? `, pagamento em ${new Date(cfg.pagamento + 'T12:00:00').toLocaleDateString('pt-BR')}.` : '.'}
