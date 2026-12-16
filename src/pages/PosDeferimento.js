@@ -1371,6 +1371,8 @@ function ModalINSS({ c, onClose, onPendencias }) {
   )
 }
 
+// 16/12/2026 (Bruno): busca sem acento / maiuscula / pontuacao
+const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim()
 // colunas do funil ANTES do deferimento (so leitura, vem do Protocolo INSS)
 const COLUNAS_INSS = [
   { k: 'inss_fila', label: 'A protocolar', icone: '🗂️', cor: '#3b82f6', etapas: ['aguardando_protocolo', 'pendencia_docs'], sub: 'contrato assinado, a advogada vai protocolar' },
@@ -1617,6 +1619,8 @@ export default function PosDeferimento() {
   const carregar = useCallback(async () => {
     const reqs = [supabase.rpc('posdef_lista')]
     if (!soLeitura) reqs.push(supabase.rpc('posdef_inss_lista'), supabase.rpc('posdef_pendencias_lista'), supabase.rpc('posdef_resultados_inss'))
+    // 16/12/2026 (Bruno): Rita (soFunil) tambem ve a coluna Em analise — o banco devolve so protocolado/exigencia/recurso para ela
+    else if (soFunil) reqs.push(supabase.rpc('posdef_inss_lista'))
     const [l, i, p, r] = await Promise.all(reqs)
     if (l.error) mostrar('Erro ao carregar: ' + l.error.message, 'erro')
     // 03/11 (Bruno): antes do EXTRATO DE PAGAMENTO nao existe data de pagamento — a que veio do Protocolo/carta
@@ -1626,7 +1630,7 @@ export default function PosDeferimento() {
     if (i) setInss(Array.isArray(i.data) ? i.data : [])
     if (p) setPends(Array.isArray(p.data) ? p.data : [])
     if (r) setResultados(Array.isArray(r.data) ? r.data : [])
-  }, [mostrar, soLeitura])
+  }, [mostrar, soLeitura, soFunil])
   useEffect(() => { carregar() }, [carregar])
   useEffect(() => { const t = setInterval(carregar, 60000); return () => clearInterval(t) }, [carregar])
   useEffect(() => {
@@ -1639,9 +1643,17 @@ export default function PosDeferimento() {
   const bancos = useMemo(() => [...new Set((lista || []).map(c => c.banco).filter(Boolean))].sort(), [lista])
 
   const casa = useCallback((c) => {
-    const q = busca.trim().toLowerCase()
-    const qd = soDig(busca)
-    if (q && !(String(c.nome || '').toLowerCase().includes(q) || (qd.length >= 3 && String(c.cpf || '').includes(qd)) || (qd.length >= 4 && soDig(c.telefone).includes(qd)))) return false
+    // 16/12/2026 (Bruno): nome sem acento, em qualquer ordem e com espaco a mais ("fatima" acha FÁTIMA, "leticia silva"
+    // acha LETICIA DE FATIMA NUNES DA SILVA); CPF e telefone com ou sem mascara, telefone tambem com +55 na frente.
+    const q = semAcento(busca)
+    let qd = soDig(busca)
+    if (qd.length >= 12 && qd.startsWith('55')) qd = qd.slice(2)
+    if (q) {
+      const achou = /[a-z]/.test(q)
+        ? q.split(' ').every(w => semAcento(c.nome).includes(w))
+        : (qd.length >= 3 && soDig(c.cpf).includes(qd)) || (qd.length >= 4 && soDig(c.telefone).includes(qd))
+      if (!achou) return false
+    }
     if (fResp && !(c.responsaveis || []).includes(fResp)) return false
     return true
   }, [busca, fResp])
@@ -1919,7 +1931,7 @@ export default function PosDeferimento() {
     {!isMobile && (
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', margin: '0 0 10px' }}>
         <span style={{ fontSize: 12, color: cores.suave, marginRight: 2 }}>Ir para:</span>
-        {!soLeitura && COLUNAS_INSS.map(col => (
+        {COLUNAS_INSS.filter(col => !soLeitura || (soFunil && col.k === 'inss_analise')).map(col => (
           <button key={col.k} onClick={() => irColuna(col.k)} style={atalhoQuadro(col.cor)}>
             {col.label} <span style={{ opacity: 0.8 }}>{inssF.filter(c => col.etapas.includes(c.etapa)).length}</span>
           </button>
@@ -1941,8 +1953,8 @@ export default function PosDeferimento() {
       </div>
     )}
     <div ref={quadroRef} {...quadroArrasto} style={{ overflowX: 'auto', paddingBottom: 8, margin: '0 -4px', cursor: 'grab' }}>
-      <div style={{ display: 'grid', gridAutoFlow: 'column', gridAutoColumns: isMobile ? '82vw' : 'minmax(225px, 1fr)', gap: 12, padding: '0 4px', minWidth: isMobile ? 'auto' : (COLUNAS_PD.length + (soLeitura ? 0 : 2)) * 225 }}>
-        {!soLeitura && COLUNAS_INSS.map(col => {
+      <div style={{ display: 'grid', gridAutoFlow: 'column', gridAutoColumns: isMobile ? '82vw' : 'minmax(225px, 1fr)', gap: 12, padding: '0 4px', minWidth: isMobile ? 'auto' : (COLUNAS_PD.length + (soFunil ? 1 : soLeitura ? 0 : 2)) * 225 }}>
+        {COLUNAS_INSS.filter(col => !soLeitura || (soFunil && col.k === 'inss_analise')).map(col => {
           const itens = inssF.filter(c => col.etapas.includes(c.etapa))
           return (
             <div key={col.k} ref={el => { colEls.current[col.k] = el }} style={{ background: hexA(col.cor, 0.04), borderRadius: 18, padding: 10, border: `1.5px dashed ${hexA(col.cor, 0.3)}`, minHeight: 420, display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -1957,7 +1969,7 @@ export default function PosDeferimento() {
                   const e = ETAPAS_INSS[c.etapa] || {}
                   const d = c.data_protocolo && col.k === 'inss_analise' ? diasApos(c.data_protocolo) : diasDesde(c.etapa_desde)
                   return (
-                    <div key={c.id} onClick={() => setInssDe(c)} className="kr-cartao" style={{ minWidth: 0, background: '#fff', borderRadius: 14, border: `1px solid ${cores.cardBorda}`, padding: 12, cursor: 'pointer', boxShadow: '0 1px 2px rgba(15,23,42,.05)' }}>
+                    <div key={c.id} onClick={soFunil ? undefined : () => setInssDe(c)} className="kr-cartao" style={{ minWidth: 0, background: '#fff', borderRadius: 14, border: `1px solid ${cores.cardBorda}`, padding: 12, cursor: soFunil ? 'default' : 'pointer', boxShadow: '0 1px 2px rgba(15,23,42,.05)' }}>
                       <div style={{ fontSize: 13.5, fontWeight: 750, color: cores.texto, lineHeight: 1.25, overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{c.nome || 'Sem nome'}</div>
                       <div style={{ fontSize: 11.5, color: cores.suave, marginTop: 2 }}>{(c.responsaveis || []).join(', ') || c.vendedora_nome || '—'}</div>
                       <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 7 }}>
@@ -2980,7 +2992,7 @@ NÃO somente se: a imagem estiver claramente montada/editada, não for uma conve
 
       {modal && <ModalPD caso={modal.caso} acao={modal.acao} inicial={modal.inicial} aviso={modal.aviso} onClose={() => setModal(null)} onFeito={() => { setModal(null); mostrar('Salvo'); carregar() }} />}
       {modalCarta}
-      {inssDe && <ModalINSS c={inssDe} onClose={() => setInssDe(null)} onPendencias={() => { setInssDe(null); setAba('pendencias') }} />}
+      {inssDe && !soFunil && <ModalINSS c={inssDe} onClose={() => setInssDe(null)} onPendencias={() => { setInssDe(null); setAba('pendencias') }} />}
       {guiaDe && <ModalGuia caso={guiaDe} podeAgir={!soLeitura && guiaDe.pode_agir !== false} onClose={() => setGuiaDe(null)} onMarcou={carregar} />}
       {resolver && <ModalResolver pend={resolver.pend} opcao={resolver.opcao} onClose={() => setResolver(null)} onFeito={(r) => { setResolver(null); mostrar(r?.sinalizada ? 'Sinalizado — a Jessica/Sthefany vão conferir e dar a baixa' : r?.andamento ? 'Combinado — está na agenda' : 'Resolvida — foi para a advogada'); carregar() }} />}
     </div>
