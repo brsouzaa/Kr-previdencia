@@ -1401,7 +1401,10 @@ export default function PosDeferimento() {
   const isMobile = useIsMobile()
   const [toast, mostrar] = useToast()
   // vendedora (sem ser responsavel/admin): so le o pos das vendas dela
-  const soLeitura = profile?.role !== 'admin' && profile?.posdef_papel === 'vendedora'
+  // 16/12/2026 (Bruno): Rita (RH) ve SO o Funil, so visualizacao, sem abrir a ficha da cliente.
+  // Mesma lista do App.js e do Layout.js; o banco confere de novo (app_config posdef_so_ver: ve, nao age).
+  const soFunil = profile?.role !== 'admin' && !profile?.posdef_papel && ['bfbbea6d-bd7b-4f31-b896-74d92f0594f8'].includes(profile?.id)
+  const soLeitura = (profile?.role !== 'admin' && profile?.posdef_papel === 'vendedora') || soFunil
   // 09/11 (Bruno): so a Jessica e a Sthefany (protocolo_papel) e o admin dao a BAIXA na pendencia; os outros sinalizam
   const podeResolver = profile?.role === 'admin' || !!profile?.protocolo_papel
   const [lista, setLista] = useState(null)
@@ -1412,7 +1415,7 @@ export default function PosDeferimento() {
   // 09/11 (Bruno): filtro por datas escolhidas (de / ate) alem de hoje, semana, mes e todos
   const [rsDatas, setRsDatas] = useState({ de: '', ate: '' })
   const [pgDatas, setPgDatas] = useState({ de: '', ate: '' })
-  const [aba, setAba] = useState(() => (profile?.role !== 'admin' && profile?.posdef_papel === 'vendedora' ? 'pagamentos' : 'inicio'))
+  const [aba, setAba] = useState(() => (soFunil ? 'funil' : profile?.role !== 'admin' && profile?.posdef_papel === 'vendedora' ? 'pagamentos' : 'inicio'))
 
   // 04/11 (Bruno): abas que nao cabem na tela — alem das setas do teclado, agora da para ARRASTAR com o mouse
   // e clicar nas setas ‹ › das pontas. Sem re-render no arrasto (mexe direto no scroll); seta so muda quando precisa.
@@ -1771,8 +1774,8 @@ export default function PosDeferimento() {
         onTouchEnd={arrasta ? soltarToque : undefined}
         onTouchCancel={arrasta ? cancelarToque : undefined}
         onContextMenu={arrasta ? (e) => { if (toqueRef.current) e.preventDefault() } : undefined}
-        onClick={() => setAberto(c.id)} className="kr-cartao"
-        style={{ minWidth: 0, ...(arrasta ? { WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none' } : {}),background: vermelho48(c) ? '#fff5f5' : '#fff', borderRadius: 14, border: `1px solid ${vermelho48(c) ? hexA(cores.perigo, 0.55) : c.prevsempre ? hexA(AZUL_PREV, 0.35) : cores.cardBorda}`, borderLeft: vermelho48(c) ? `4px solid ${cores.perigo}` : c.prevsempre ? `4px solid ${AZUL_PREV}` : `1px solid ${cores.cardBorda}`, padding: 12, boxShadow: arrastando === c.id ? sombras.cardHover : '0 1px 2px rgba(15,23,42,.05)', cursor: arrasta ? 'grab' : 'pointer', opacity: arrastando === c.id ? 0.55 : 1, transition: 'box-shadow .15s, transform .15s' }}>
+        onClick={soFunil ? undefined : () => setAberto(c.id)} className="kr-cartao"
+        style={{ minWidth: 0, ...(arrasta ? { WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none' } : {}),background: vermelho48(c) ? '#fff5f5' : '#fff', borderRadius: 14, border: `1px solid ${vermelho48(c) ? hexA(cores.perigo, 0.55) : c.prevsempre ? hexA(AZUL_PREV, 0.35) : cores.cardBorda}`, borderLeft: vermelho48(c) ? `4px solid ${cores.perigo}` : c.prevsempre ? `4px solid ${AZUL_PREV}` : `1px solid ${cores.cardBorda}`, padding: 12, boxShadow: arrastando === c.id ? sombras.cardHover : '0 1px 2px rgba(15,23,42,.05)', cursor: arrasta ? 'grab' : soFunil ? 'default' : 'pointer', opacity: arrastando === c.id ? 0.55 : 1, transition: 'box-shadow .15s, transform .15s' }}>
         <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
           <div style={{ width: 34, height: 34, borderRadius: 11, background: hexA(et.cor, 0.12), color: et.cor, display: 'grid', placeItems: 'center', fontWeight: 800, fontSize: 12.5, flexShrink: 0 }}>{iniciais(c.nome)}</div>
           <div style={{ minWidth: 0, flex: 1 }}>
@@ -2904,7 +2907,8 @@ NÃO somente se: a imagem estiver claramente montada/editada, não for uma conve
 
   // ------------------------------------------------------------ render
   const totalAtivos = (lista || []).filter(c => ATIVAS.includes(c.etapa)).length
-  const ABAS = soLeitura
+  const ABAS = soFunil ? [['funil', '▦ Funil']]
+    : soLeitura
     ? [['pagamentos', '💰 Pagamentos'], ['funil', '▦ Funil'], ['calendario', '🗓️ Calendário'], ['lista', '☰ Todos'], ['agenda', '📅 Agenda']]
     : [['inicio', '🏠 Início'], ['pagamentos', '💰 Pagamentos'], ['funil', '▦ Funil'], ['protocolados', '📨 Protocolados'], ['deferidos', '✅ Deferidos'], ['indeferidos', '⛔ Indeferidos'], ['pendencias', '📌 Pendências'], ['inss', '🏛️ No INSS'], ['calendario', '🗓️ Calendário'], ['inadimplencia', '📉 Inadimplência'], ['lista', '☰ Todos'], ['agenda', '📅 Agenda']]
   const badge = { pagamentos: contaPg.hoje + contaPg.amanha + contaPg.atrasados, agenda: agenda.atrasados.length + agenda.hoje.length, pendencias: conta.pendAbertas, inss: inssF.length, deferidos: resultadosF.filter(c => ehDeferido(c) && noPeriodoAnot(c, 'hoje')).length, indeferidos: resultadosF.filter(c => !ehDeferido(c) && noPeriodoAnot(c, 'hoje')).length }
@@ -2921,20 +2925,20 @@ NÃO somente se: a imagem estiver claramente montada/editada, não for uma conve
         <div style={{ flex: '1 1 180px', minWidth: 0 }}>
           <div style={{ fontSize: isMobile ? 21 : 25, fontWeight: 800, color: cores.texto, letterSpacing: '-.01em' }}>Acompanhamento de clientes</div>
           <div style={{ fontSize: 13, color: cores.suave }}>
-            {soLeitura ? 'Suas vendas depois do deferimento · só acompanhamento' : 'Carta de concessão, PrevSempre, pagamento e pendências'} · {lista ? `${totalAtivos} caso${totalAtivos === 1 ? '' : 's'} em acompanhamento` : 'carregando…'}{profile?.nome ? ` · ${profile.nome}` : ''}
+            {soFunil ? 'Funil depois do deferimento · só visualização' : soLeitura ? 'Suas vendas depois do deferimento · só acompanhamento' : 'Carta de concessão, PrevSempre, pagamento e pendências'} · {lista ? `${totalAtivos} caso${totalAtivos === 1 ? '' : 's'} em acompanhamento` : 'carregando…'}{profile?.nome ? ` · ${profile.nome}` : ''}
           </div>
         </div>
         <button onClick={carregar} style={btn('#475569', false)}>⟳ Atualizar</button>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, minmax(0,1fr))' : 'repeat(6, minmax(0,1fr))', gap: 12 }}>
+      {!soFunil && <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, minmax(0,1fr))' : 'repeat(6, minmax(0,1fr))', gap: 12 }}>
         {kpi({ rot: 'Ligar no INSS (data)', n: conta.semCarta, cor: '#0d9488', icone: '🧾', sub: conta.extratoEspera ? `+ ${conta.extratoEspera} esperando os 7 dias` : 'data real do pagamento', onClick: () => setAba('funil') })}
         {kpi({ rot: 'Recebem amanhã', n: conta.amanha, cor: '#7c3aed', icone: '⏳', sub: fmtData(amanha), onClick: () => { setPgPeriodo('amanha'); setAba('pagamentos') } })}
         {kpi({ rot: 'Recebem na semana', n: conta.semana, cor: '#2563eb', icone: '🗓️', sub: `até ${fmtData(fimSemana)}`, onClick: () => { setPgPeriodo('semana'); setAba('pagamentos') } })}
         {kpi({ rot: 'Pagamento atrasado', n: conta.atrasados, cor: '#ea580c', icone: '⏰', sub: 'passou da data e não pagou', onClick: () => { setPgPeriodo('atrasados'); setAba('pagamentos') } })}
         {kpi({ rot: 'Pagaram no mês', n: rm.pagos, cor: cores.ok, icone: '🤝', sub: rm.honor ? reais(rm.honor) + ' de honorário' : nomeMesBR(mesAtual), onClick: soLeitura ? null : () => setAba('inadimplencia') })}
         {kpi({ rot: 'Inadimplentes no mês', n: rm.inad, cor: cores.perigo, icone: '📉', sub: (rm.pagos + rm.inad) ? `${taxa(rm)}% de ${rm.pagos + rm.inad} vencidos` : `mais de ${DIAS_INADIMPLENTE} dias sem pagar`, onClick: soLeitura ? null : () => setAba('inadimplencia') })}
-      </div>
+      </div>}
 
       <div style={{ position: 'relative', minWidth: 0 }}>
         {abasLado.includes('e') && abasSeta('e')}
@@ -2965,7 +2969,7 @@ NÃO somente se: a imagem estiver claramente montada/editada, não for uma conve
         : lista.length === 0 && aba !== 'inadimplencia' ? <div style={{ ...card, padding: 40, textAlign: 'center', color: cores.suave }}>Nenhum caso deferido {soLeitura ? 'das suas vendas' : 'na sua carteira'} ainda. Quando a advogada marcar "Deferido", o caso aparece aqui sozinho.</div>
         : aba === 'agenda' ? agendaView : aba === 'funil' ? funil : aba === 'calendario' ? calendario : aba === 'inadimplencia' ? inadView : listaView}
 
-      {aberto && (
+      {aberto && !soFunil && (
         <div onClick={() => setAberto(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,.42)', backdropFilter: 'blur(2px)', zIndex: 1000 }}>
           <div onClick={e => e.stopPropagation()} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: isMobile ? '100vw' : 'min(1100px, 94vw)', background: cores.fundo, boxShadow: '-24px 0 60px rgba(15,23,42,.25)', overflowY: 'auto', padding: isMobile ? 12 : 22, boxSizing: 'border-box', animation: 'krGaveta .22s ease-out' }}>
             <style>{'@keyframes krGaveta{from{transform:translateX(40px);opacity:.4}to{transform:none;opacity:1}}'}</style>
