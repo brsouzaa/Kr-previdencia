@@ -65,6 +65,7 @@ import PainelLeads from './pages/PainelLeads'
 import PrevSempreMaithe from './pages/PrevSempreMaithe'
 // 14/11/2026 (Bruno): Dashboard novo do Mae Retroativo + 2FA dos admins
 import DashboardRetroativo from './pages/DashboardRetroativo'
+import QuadroFinanceiro from './pages/QuadroFinanceiro'   // 16/12/2026 (Bruno)
 import MfaAdmin from './components/MfaAdmin'
 // 16/11/2026 (Bruno): alem dos admins, estes logins tambem precisam do 2FA
 const IDS_2FA = [
@@ -354,6 +355,8 @@ const IDS_PAINEL_LEADS = ['7190e7cc-01e2-4f05-95a3-b6e119d9537f'] // Guilherme H
 // 04/12/2026 (Bruno): quem abre a Mesa da Advogada sem ser advogada/admin (quadro de consultas no Gerid). Mesma lista do Layout.js.
 // So abre a tela: decidir lead continua so advogada/admin (o banco confere em advogada_decidir).
 const IDS_MESA_ADVOGADA_EXTRA = ['7190e7cc-01e2-4f05-95a3-b6e119d9537f'] // Guilherme Haru (Supervisão)
+// 16/12/2026 (Bruno): QUADRO FINANCEIRO — admin + Haru (so visualiza). Mesma lista do Layout.js; o banco confere de novo (app_config quadro_fin_regras.acesso_ver).
+const IDS_QUADRO_FIN_VER = ['7190e7cc-01e2-4f05-95a3-b6e119d9537f'] // Guilherme Haru (Supervisão)
 // 16/12/2026 (Bruno): Acompanhamento de clientes SO o Funil, so visualizacao. Mesma lista do Layout.js e do PosDeferimento.js.
 // O banco confere de novo: app_config posdef_so_ver (ve os casos, nao age).
 const IDS_POSDEF_SO_FUNIL = ['bfbbea6d-bd7b-4f31-b896-74d92f0594f8'] // Rita (RH)
@@ -377,6 +380,7 @@ function paginaPermitida(profile, page) {
   if (page === 'painel_leads') return role === 'admin' || IDS_PAINEL_LEADS.includes(profile.id)
   // 04/12/2026 (Bruno) — MESA DA ADVOGADA por ID (Haru). So acrescenta acesso. Mesma lista do Layout.js.
   if (page === 'mesa_advogada' && IDS_MESA_ADVOGADA_EXTRA.includes(profile.id)) return true
+  if (page === 'quadro_financeiro') return role === 'admin' || IDS_QUADRO_FIN_VER.includes(profile.id)
   // 09/11 (Bruno) — PAINEL DO VENDEDOR (relacionamento): mesma turma do Acompanhamento (posdef_papel) + admin.
   // O banco (vend_painel) so devolve as clientes da propria vendedora. Mesma regra do Layout.js.
   if (page === 'vend_acomp') return role === 'admin' || !!profile.posdef_papel
@@ -547,6 +551,7 @@ function AppInner() {
   const pages = {
     dashboard: <Dashboard />,
     dash_retro: <DashboardRetroativo />,
+    quadro_financeiro: <QuadroFinanceiro />,
     painel_financeiro: <PainelFinanceiro />,
     advogados: <Advogados />,
     funil: <Funil />,
