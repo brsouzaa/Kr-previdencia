@@ -384,6 +384,9 @@ const rotMotivoNaoQuis = (c) => (MOTIVOS_NAO_QUIS.find(m => m[0] === c) || [null
 const TAB_HORAS_AVISO = 3   // aviso com som quando um lead passa disso sem tabulação
 const HORAS_ATRASADO = 12   // 01/12/2026 (Bruno): lead sem "pego" vira Atrasado depois disso
 const HORAS_TRAVA = 24      // 01/12/2026 (Bruno): lead sem tabulação so trava a vendedora depois disso
+// 16/12/2026 (Bruno): com a tabulacao obrigatoria DESLIGADA, o aviso volta so como SUGESTAO (sem trava, sem som).
+// Conta do mesmo jeito do aviso antigo, a partir da data em que a tabulacao comecou (27/11).
+const TAB_SUGESTAO_DESDE = '2026-11-27'
 function bip() {
   try {
     const C = window.AudioContext || window.webkitAudioContext
@@ -806,7 +809,6 @@ export default function RevisaoIARetroativo({ setPage }) {
     setTabResumo(!error && data && data.ligada ? data : null)
   }, [mesaDe])
   useEffect(() => { carregarResumo() }, [carregarResumo, board])
-  useEffect(() => { if (!tabResumo) setSoPendentes(false) }, [tabResumo])
 
   // "Em negociação" há mais de 3 dias sem virar venda: pergunta (uma vez por lead nesta tela)
   useEffect(() => {
@@ -930,6 +932,18 @@ export default function RevisaoIARetroativo({ setPage }) {
     const ps = new Set(tabResumo?.ids_pendentes || [])
     return new Set(mesa.filter(l => ps.has(l.id) && (horasDe(l.entregue_vendedora_em) ?? 0) >= HORAS_ATRASADO).map(l => l.id))
   }, [mesa, tabResumo])
+  // 16/12/2026 (Bruno): aviso de SUGESTAO quando a obrigatoria esta desligada — mesmo criterio do aviso antigo
+  // (pendente ou negociacao vencida, 12h+ desde que chegou, lead de 27/11 em diante), calculado na tela.
+  const idsSugestao = useMemo(() => {
+    if (tabResumo || !mesaDe) return new Set()
+    return new Set(mesa.filter(l => {
+      const t = tabMap[l.id]
+      return l.bf_agente_id === mesaDe && t && (t.situacao === 'pendente' || t.situacao === 'negociacao_vencida')
+        && t.dia && t.dia >= TAB_SUGESTAO_DESDE && (horasDe(l.entregue_vendedora_em) ?? 0) >= HORAS_ATRASADO
+    }).map(l => l.id))
+  }, [mesa, tabMap, tabResumo, mesaDe])
+  const idsAvisoTab = tabResumo ? idsPendValendo : idsSugestao
+  useEffect(() => { if (!tabResumo && !idsSugestao.size) setSoPendentes(false) }, [tabResumo, idsSugestao])
 
   // 22/10 (Bruno) — O FILTRO DE PERÍODO MANDA EM TUDO: cards do topo, abas,
   // alerta de 48h e lista. A versão antiga fazia o contrário de propósito (o
@@ -967,13 +981,13 @@ export default function RevisaoIARetroativo({ setPage }) {
     }
     // 26/11/2026: "Mostrar só os pendentes" (aviso de tabulação) — ignora aba e período
     // 04/12/2026 (Bruno): só os de 12h+ sem tabulação, do mais antigo pro mais recente
-    if (soPendentes && tabResumo) {
-      return mesa.filter(l => idsPendValendo.has(l.id)).sort(maisAntigoEmCima)
+    if (soPendentes && idsAvisoTab.size) {
+      return mesa.filter(l => idsAvisoTab.has(l.id)).sort(maisAntigoEmCima)
     }
     return mesaFiltrada.filter(l => l._aba === aba)
       .filter(l => aba !== 'negociacao' || negFiltro === 'todas' || (negFiltro === 'vencidas') === (tabMap[l.id]?.situacao === 'negociacao_vencida'))
       .sort(maisRecenteEmCima)
-  }, [board, mesa, mesaFiltrada, aba, buscaAtiva, extrasBusca, soPendentes, tabResumo, tabMap, idsPendValendo, negFiltro])
+  }, [board, mesa, mesaFiltrada, aba, buscaAtiva, extrasBusca, soPendentes, tabResumo, tabMap, idsAvisoTab, negFiltro])
 
   // ===== NÚMEROS DO TOPO — todos sobre mesaFiltrada (ver nota acima) =====
   const caiuHoje = mesaFiltrada.filter(l => l._aba !== 'fechou' && l._aba !== 'recuperar'
@@ -1330,6 +1344,24 @@ export default function RevisaoIARetroativo({ setPage }) {
               {ate8 > 0 && <>{' '}<b style={{ color: cores.perigo }}>{nl(ate8)} {ate8 === 1 ? 'completa' : 'completam'} {HORAS_TRAVA}h antes da distribuição das 8h</b> — tabule antes para receber os leads das 8h.</>}
             </span>
             <button style={s.btnAcao(cor)} onClick={() => setSoPendentes(v => !v)}>
+              {soPendentes ? 'Mostrar a mesa toda' : 'Mostrar só os pendentes'}
+            </button>
+          </div>
+        )
+      })()}
+
+      {/* 16/12/2026 (Bruno): obrigatoria desligada — o aviso volta como SUGESTAO (azul, sem trava e sem som) */}
+      {!tabResumo && idsSugestao.size > 0 && (() => {
+        const n = idsSugestao.size
+        const quem = vejoMaisDeUm ? `${primeiroNome(nomeDaMesa) || 'Esta vendedora'} tem` : 'Você tem'
+        return (
+          <div style={{ ...s.alerta, background: `${cores.azul}0f`, border: `1px solid ${cores.azul}44`, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span style={{ flex: '1 1 320px' }}>
+              💡 <b>Sugestão:</b> {quem} <b style={{ color: cores.azul }}>{n} {n === 1 ? 'lead' : 'leads'} sem tabulação</b> há mais de {HORAS_ATRASADO}h.{' '}
+              Não é obrigatório, mas é a tabulação que <b>garante a qualidade dos leads que você recebe</b>, mostra pra <b>liderança por que a venda não fechou</b> e
+              permite mandar <b>leads mais qualificados</b> pra você e pro time (ex.: <b>lead com telefone errado não volta pra ninguém</b>).
+            </span>
+            <button style={s.btnAcao(cores.azul)} onClick={() => setSoPendentes(v => !v)}>
               {soPendentes ? 'Mostrar a mesa toda' : 'Mostrar só os pendentes'}
             </button>
           </div>
