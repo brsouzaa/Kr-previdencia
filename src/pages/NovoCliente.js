@@ -755,7 +755,13 @@ export default function NovoCliente({ onSucesso }) {
   // 24/11/2026 (Bruno): cidade/UF que vieram do CEP (travadas, cinza) ja sao a cidade certa.
   // Antes dependia so do cidadeStatus, que podia se perder (ex.: rascunho restaurado) e travava
   // em "Cidade (nao confere com a UF)" mesmo com a cidade correta.
-  const cidadeOk = cidadeStatus === 'ok' || (endLockado && cepOk && !!c.cidade.trim() && ufOk)
+  // 17/12/2026 (Bruno): CEP geral que o ViaCEP nao acha mais (ex.: 11680-000 Ubatuba) deixa a cidade destravada
+  // e a conferencia do IBGE chega depois (assincrona). Se o status se perdia (rascunho restaurado, corrida
+  // entre os efeitos), travava com a cidade certa. Agora confere na hora contra a lista do IBGE ja carregada.
+  // Cidade fora da lista da UF continua bloqueando.
+  const cidadeNaLista = !endLockado && ufOk && ufCarregadaRef.current === c.uf && cidadesUF.length > 0 &&
+    !!c.cidade.trim() && cidadesUF.some(x => normalizar(x) === normalizar(c.cidade))
+  const cidadeOk = cidadeStatus === 'ok' || (endLockado && cepOk && !!c.cidade.trim() && ufOk) || cidadeNaLista
 
   // Campos extras Maternidade (e Gestante até 5 meses — ambas são grávidas, mesmos campos)
   const camposMatOk = (c.produto !== 'Maternidade' && c.produto !== 'Gestante até 5 meses') || (
