@@ -1104,7 +1104,7 @@ function AbaVendas() {
         <TabelaVendas
           lista={meu.lista || []}
           comVendedor={!!meu.time}
-          titulo={(meu.time ? 'Vendas do time RT · ' : 'Minhas vendas · ') + rotPer}
+          titulo={(meu.time ? `Vendas do ${meu.time_nome || 'time RT'} · ` : 'Minhas vendas · ') + rotPer}
           filtro={filtroTab} setFiltro={setFiltroTab}
           busca={busca} setBusca={(v) => { setBusca(v); if (achados) setAchados(null) }}
           achados={achados} buscando={buscando}
