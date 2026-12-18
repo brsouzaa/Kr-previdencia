@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/AuthContext'
 
@@ -21,6 +22,26 @@ const reais = (v) => v == null ? '—' : 'R$ ' + Number(v).toLocaleString('pt-BR
 const pct = (v) => (v == null ? '0' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 1 })) + '%'
 const sortear = (arr) => (Array.isArray(arr) && arr.length ? arr[Math.floor(Math.random() * arr.length)] : '')
 const preencher = (txt, d) => String(txt || '').replace(/\{(\w+)\}/g, (_, k) => (d[k] == null ? '' : String(d[k])))
+const vendasTxt = (n) => `${n} venda${n === 1 ? '' : 's'}`
+const LOW = ['da', 'de', 'do', 'das', 'dos', 'e']
+const nomeCliente = (s) => String(s || '').toLowerCase().split(/\s+/).filter(Boolean).map((w, i) => (i && LOW.includes(w) ? w : w[0].toUpperCase() + w.slice(1))).join(' ')
+
+// 17/12/2026 (Bruno): textos da faixa do topo, dos avisos de posicao e da comemoracao. Ficam em
+// app_config.campanha_fim_ano.mensagens (editaveis em Configurar); estes sao so o padrao se faltar la.
+// Aviso: "titulo | subtitulo".
+const TEXTOS_PADRAO = {
+  faixa_lider: ['Você lidera o ranking'],
+  faixa_lider_time: ['Seu time lidera o ranking'],
+  faixa_subir: ['{vendas} para alcançar o {alvo}º lugar'],
+  faixa_subir_time: ['{vendas} para o time alcançar o {alvo}º lugar'],
+  faixa_abaixo: ['{vendas} para atingir o mínimo de {minimo}%'],
+  faixa_abaixo_time: ['{vendas} para o time atingir o mínimo de {minimo}%'],
+  faixa_fora: ['{faltam_leads} para entrar no ranking'],
+  aviso_subiu: ['Subiu pra {posicao}º! | Agora é buscar o 1º'],
+  aviso_lider: ['Subiu pra 1º! | Agora é segurar a liderança'],
+  aviso_passaram: ['{quem} te passou | {vendas} e você volta'],
+  comemoracao: ['Parabéns, {nome}!'],
+}
 const fmtDataHora = (iso) => { try { return new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) } catch (_) { return '' } }
 
 function restante(fimIso, agora) {
@@ -56,6 +77,10 @@ export default function CampanhaFimAno() {
   const [frase, setFrase] = useState('')
   const fila = useRef([])
   const uid = profile?.id
+  const [slot, setSlot] = useState(null)        // div da faixa no Layout
+  const [aviso, setAviso] = useState(null)      // aviso de posicao (canto superior direito)
+  const [festa, setFesta] = useState(null)      // comemoracao de venda validada
+  useEffect(() => { setSlot(document.getElementById('kr-camp-faixa')) }, [])
 
   const carregar = useCallback(async () => {
     if (!uid) return
@@ -117,6 +142,17 @@ export default function CampanhaFimAno() {
     if (toast) { const t = setTimeout(() => setToast(fila.current.shift() || null), 7000); return () => clearTimeout(t) }
   }, [toast])
 
+  const texto = useCallback((chave, extra) => {
+    const lista = Array.isArray(cfg.mensagens?.[chave]) && cfg.mensagens[chave].length ? cfg.mensagens[chave] : TEXTOS_PADRAO[chave]
+    return preencher(sortear(lista), vars(extra))
+  }, [cfg.mensagens, vars])
+  const mostrarAviso = useCallback((chave, extra, cor) => {
+    const [titulo, sub] = texto(chave, extra).split('|').map(x => x.trim())
+    if (titulo) setAviso({ titulo, sub: sub || '', cor, id: Date.now() })
+  }, [texto])
+  useEffect(() => { if (aviso) { const t = setTimeout(() => setAviso(null), 6000); return () => clearTimeout(t) } }, [aviso])
+  useEffect(() => { if (festa) { const t = setTimeout(() => setFesta(null), 8000); return () => clearTimeout(t) } }, [festa])
+
   // abre sozinha 1x por dia + pop-ups quando a posicao muda (compara com a ultima vez que o vendedor viu)
   useEffect(() => {
     if (!ativo || !eu || !uid || encerrada) return
@@ -133,14 +169,83 @@ export default function CampanhaFimAno() {
     const acima = eu.posicao ? lista.filter(l => l.posicao < eu.posicao).map(l => l.vendedor_id) : lista.map(l => l.vendedor_id)
     const agoraSnap = { pos: eu.posicao || null, prem: !!eu.premiavel, top3: !!eu.posicao && eu.posicao <= 3, acima }
     if (antes) {
-      const passou = (antes.acima || []).filter(id => !acima.includes(id) && id !== uid)
       if (!antes.prem && agoraSnap.prem) mostrarToast('bateu_minimo')
-      else if (!antes.top3 && agoraSnap.top3) mostrarToast('top3')
-      else if (passou.length) mostrarToast('ultrapassou', { ultrapassado: primeiro((lista.find(l => l.vendedor_id === passou[0]) || {}).nome) || 'alguém' })
-      else if (antes.pos && agoraSnap.pos && agoraSnap.pos < antes.pos) mostrarToast('subiu')
+      // 17/12/2026 (Bruno): aviso de posicao no canto de cima (subiu / alguem passou na frente)
+      if (agoraSnap.pos && (!antes.pos || agoraSnap.pos < antes.pos)) {
+        mostrarAviso(agoraSnap.pos === 1 ? 'aviso_lider' : 'aviso_subiu', {}, 'verde')
+      } else if (antes.pos && agoraSnap.pos && agoraSnap.pos > antes.pos) {
+        const quemId = acima.find(id => id !== uid && !(antes.acima || []).includes(id))
+        const quem = lista.find(l => l.vendedor_id === quemId)
+        if (quem) {
+          const n = faltaPassar(eu, quem)
+          mostrarAviso('aviso_passaram', { quem: eu.tipo === 'time' ? `Time ${quem.nome}` : primeiro(quem.nome), vendas: n ? vendasTxt(n) : '1 venda' }, 'amarelo')
+        }
+      }
     }
     gravarLS(kSnap, agoraSnap)
   }, [dados])
+
+  // 17/12/2026 (Bruno): comemoracao quando uma venda da propria pessoa e validada (compara com a ultima vez que viu)
+  useEffect(() => {
+    if (!ativo || !eu || !uid || encerrada || naoComecou || !cfg.inicio) return
+    let vivo = true
+    ;(async () => {
+      try {
+        const { data } = await supabase.from('clientes').select('id, nome, validado_em')
+          .eq('vendedor_operador_id', uid).in('status', ['validado', 'entregue'])
+          .gte('validado_em', cfg.inicio).order('validado_em', { ascending: false }).limit(300)
+        if (!vivo || !Array.isArray(data)) return
+        const k = `kr_camp_vend_${uid}`
+        const ant = lerLS(k)
+        if (ant && Array.isArray(ant.ids) && ant.conv != null) {
+          const novas = data.filter(x => !ant.ids.includes(x.id))
+          if (novas.length) setFesta({ cliente: nomeCliente(novas[0].nome), mais: novas.length - 1, antes: ant.conv, agora: Number(eu.conv || 0), pos: eu.posicao, time: eu.tipo === 'time' })
+        }
+        gravarLS(k, { ids: data.map(x => x.id), conv: Number(eu.conv || 0) })
+      } catch (_) { /* sem comemoracao, o resto segue */ }
+    })()
+    return () => { vivo = false }
+  }, [dados])
+
+  // 17/12/2026 (Bruno): faixa do topo — posicao + conversao + 1 frase. Clicou, abre a campanha.
+  const fimPagamento = cfg.pagamento ? new Date(cfg.pagamento + 'T23:59:59-03:00') : null
+  const faixaVisivel = ativo && !naoComecou && !(encerrada && fimPagamento && fimPagamento < new Date())
+  let faixa = null
+  if (faixaVisivel && eu) {
+    const time = eu.tipo === 'time'
+    const conv = Number(eu.conv || 0)
+    const premio = eu.posicao && eu.premiavel ? gMeu?.premios?.[eu.posicao - 1] : null
+    const selo = !eu.posicao ? 'Fora do ranking'
+      : time ? (eu.posicao === 1 ? '👑 Time 1º' : `Time ${eu.posicao}º`)
+      : premio ? (eu.posicao === 1 ? '🏆 1º' : eu.posicao === 2 ? '🥈 2º' : eu.posicao === 3 ? '🥉 3º' : `${eu.posicao}º`) : `${eu.posicao}º`
+    if (encerrada) faixa = { cor: 'azul', selo, pc: pct(conv), frase: `Campanha encerrada · pagamento em ${new Date(cfg.pagamento + 'T12:00:00').toLocaleDateString('pt-BR')}` }
+    else if (!eu.posicao && piso && eu.novos < piso) {
+      const f = piso - eu.novos
+      faixa = { cor: 'amarelo', selo, pc: pct(conv), frase: texto('faixa_fora', { faltam_leads: f === 1 ? 'Falta 1 lead novo' : `Faltam ${f} leads novos` }) }
+    } else if (conv < minimo) {
+      faixa = { cor: 'vermelho', selo, pc: pct(conv), frase: texto(time ? 'faixa_abaixo_time' : 'faixa_abaixo', { vendas: vendasTxt(faltaPara(minimo, eu.novos, eu.validados) || 1) }) }
+    } else if (eu.posicao === 1) {
+      faixa = { cor: 'verde', selo, pc: pct(conv), frase: texto(time ? 'faixa_lider_time' : 'faixa_lider') }
+    } else {
+      const lista = (porGrupo[meuGrupo] || []).filter(l => l.posicao && l.vendedor_id !== eu.vendedor_id)
+      const acimaL = lista.find(l => l.posicao === eu.posicao - 1)
+      const n = faltaPassar(eu, acimaL)
+      let frase = ''
+      if (n) {
+        const nv = (100 * (eu.validados + n)) / eu.novos
+        const alvo = 1 + lista.filter(l => Number(l.conv) > nv || (Number(l.conv) === nv && l.validados >= eu.validados + n)).length
+        frase = texto(time ? 'faixa_subir_time' : 'faixa_subir', { vendas: vendasTxt(n), alvo })
+      }
+      faixa = { cor: premio ? 'verde' : 'amarelo', selo, pc: pct(conv), frase }
+    }
+  } else if (faixaVisivel && dados.admin) {
+    const partes = grupos.map(g => {
+      const nomes = (porGrupo[g.chave] || []).filter(l => l.posicao && l.premiavel && l.posicao <= (g.premios || []).length)
+        .map(l => (l.tipo === 'time' ? l.nome : primeiro(l.nome)))
+      return nomes.length ? `${nomes.join(' e ')} (${String(g.nome || '').replace(/\s*\(.*\)\s*/, '')})` : null
+    }).filter(Boolean)
+    faixa = { cor: 'azul', selo: '🏆 Campanha', pc: '', frase: partes.length ? `Liderando: ${partes.join(' · ')}` : 'Ver ranking da campanha' }
+  }
 
   if (!uid || !dados || (!dados.participa && !dados.admin)) return null
   if (!ativo && !dados.admin) return null
@@ -154,7 +259,45 @@ export default function CampanhaFimAno() {
         @keyframes krCampNeve { from { transform: translateY(-10px) } to { transform: translateY(520px) } }
         @keyframes krCampEntra { from { transform: translateY(16px); opacity: 0 } to { transform: none; opacity: 1 } }
         @media (prefers-reduced-motion: reduce) { .kr-camp-anim { animation: none !important } }
+        @keyframes krCampAviso { from { transform: translateY(-10px); opacity: 0 } to { transform: none; opacity: 1 } }
+        @keyframes krCampFesta { from { transform: scale(.92); opacity: 0 } to { transform: none; opacity: 1 } }
       `}</style>
+
+      {/* 17/12/2026 (Bruno): faixa no topo de todas as abas */}
+      {faixa && slot && createPortal(<Faixa f={faixa} dias={diasFalta} encerrada={encerrada} onClick={abrir} />, slot)}
+
+      {/* aviso de posicao */}
+      {aviso && (
+        <div key={aviso.id} onClick={() => setAviso(null)} className="kr-camp-anim"
+          style={{ position: 'fixed', right: 18, top: window.innerWidth <= 768 ? 120 : 64, zIndex: 260, width: 'min(350px, calc(100vw - 36px))', display: 'flex', gap: 12, alignItems: 'center', padding: '14px 16px', borderRadius: 14, background: '#1b2333', color: '#e6edf7', cursor: 'pointer', border: `1px solid ${aviso.cor === 'verde' ? 'rgba(74,222,128,.5)' : 'rgba(250,204,21,.5)'}`, boxShadow: '0 18px 40px rgba(0,0,0,.45)', animation: 'krCampAviso .3s ease-out' }}>
+          <div style={{ fontSize: 30 }}>{aviso.cor === 'verde' ? '🚀' : '⚡'}</div>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontWeight: 900, fontSize: 17 }}>{aviso.titulo}</div>
+            {aviso.sub && <div style={{ fontSize: 13.5, color: '#cbd5e1', marginTop: 2 }}>{aviso.sub}</div>}
+          </div>
+        </div>
+      )}
+
+      {/* comemoracao de venda validada */}
+      {festa && (
+        <div onClick={() => setFesta(null)} style={{ position: 'fixed', inset: 0, zIndex: 420, background: 'rgba(3,7,18,.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <div onClick={e => e.stopPropagation()} className="kr-camp-anim" style={{ position: 'relative', width: 'min(440px, 100%)', borderRadius: 22, padding: '28px 28px 24px', background: 'linear-gradient(160deg,#1d2b22,#16202e)', border: '1px solid rgba(74,222,128,.35)', boxShadow: '0 30px 70px rgba(0,0,0,.55)', textAlign: 'center', color: '#e6edf7', overflow: 'hidden', animation: 'krCampFesta .35s ease-out' }}>
+            <span style={{ position: 'absolute', left: '7%', top: '9%', fontSize: 22, opacity: .8, transform: 'rotate(-20deg)' }}>🎉</span>
+            <span style={{ position: 'absolute', right: '7%', top: '9%', fontSize: 22, opacity: .8, transform: 'rotate(15deg)' }}>🎉</span>
+            <div style={{ fontSize: 13, letterSpacing: '.14em', color: '#86efac', fontWeight: 800 }}>VENDA VALIDADA</div>
+            <div style={{ fontSize: 28, fontWeight: 900, margin: '6px 0 2px' }}>{texto('comemoracao')}</div>
+            <div style={{ color: '#94a3b8', fontSize: 14 }}>{festa.cliente}{festa.mais > 0 ? ` e mais ${festa.mais}` : ''}</div>
+            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 16, margin: '20px 0 4px' }}>
+              <div><div style={{ fontSize: 12, color: '#94a3b8' }}>antes</div><div style={{ fontSize: 28, fontWeight: 800, color: '#94a3b8' }}>{pct(festa.antes)}</div></div>
+              <div style={{ fontSize: 26, color: '#4ade80' }}>→</div>
+              <div><div style={{ fontSize: 12, color: '#86efac' }}>agora</div><div style={{ fontSize: 38, fontWeight: 900, color: '#4ade80' }}>{pct(festa.agora)}</div></div>
+            </div>
+            {festa.time && <div style={{ fontSize: 12, color: '#94a3b8' }}>conversão do seu time</div>}
+            <div style={{ fontSize: 15, marginTop: 6 }}>{festa.pos ? `${festa.pos === 1 ? '🏆' : festa.pos === 2 ? '🥈' : festa.pos === 3 ? '🥉' : '🏅'} ${festa.pos}º lugar no ranking` : 'Fora do ranking por enquanto'}</div>
+            <button onClick={() => setFesta(null)} style={{ marginTop: 18, padding: '10px 26px', borderRadius: 999, border: 'none', background: '#16a34a', color: '#fff', fontWeight: 800, fontSize: 15, cursor: 'pointer', fontFamily: 'inherit' }}>Continuar</button>
+          </div>
+        </div>
+      )}
 
       {/* icone fixo */}
       <button onClick={abrir} title="Campanha Reta Final" className="kr-camp-anim"
@@ -211,6 +354,25 @@ export default function CampanhaFimAno() {
         </div>
       )}
     </>
+  )
+}
+
+const CORES_FAIXA = {
+  verde: { fundo: 'linear-gradient(90deg, rgba(22,163,74,.30), rgba(22,163,74,.10))', txt: '#dcfce7', selo: '#16a34a', pc: '#4ade80' },
+  amarelo: { fundo: 'linear-gradient(90deg, rgba(234,179,8,.26), rgba(234,179,8,.08))', txt: '#fef9c3', selo: '#ca8a04', pc: '#fde047' },
+  vermelho: { fundo: 'linear-gradient(90deg, rgba(220,38,38,.28), rgba(220,38,38,.08))', txt: '#fee2e2', selo: '#dc2626', pc: '#fca5a5' },
+  azul: { fundo: 'linear-gradient(90deg, rgba(59,130,246,.26), rgba(139,92,246,.10))', txt: '#dbeafe', selo: '#3b82f6', pc: '#93c5fd' },
+}
+function Faixa({ f, dias, encerrada, onClick }) {
+  const c = CORES_FAIXA[f.cor] || CORES_FAIXA.azul
+  return (
+    <div onClick={onClick} title="Abrir a campanha" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '8px 18px', cursor: 'pointer', color: c.txt, background: `${c.fundo}, #161c27`, borderBottom: '1px solid rgba(255,255,255,.06)', fontSize: 14 }}>
+      <span style={{ fontWeight: 900, fontSize: 13, padding: '3px 10px', borderRadius: 999, background: c.selo, color: '#fff', whiteSpace: 'nowrap' }}>{f.selo}</span>
+      {f.pc && <span style={{ fontWeight: 900, fontSize: 18, color: c.pc }}>{f.pc}</span>}
+      <span style={{ flex: '1 1 200px', minWidth: 0, fontWeight: 600 }}>{f.frase}</span>
+      {!encerrada && <span style={{ fontSize: 12, fontWeight: 700, padding: '3px 10px', borderRadius: 999, background: 'rgba(255,255,255,.08)', whiteSpace: 'nowrap' }}>⏳ {dias === 0 ? 'último dia' : `${dias} dia${dias === 1 ? '' : 's'}`}</span>}
+      <span style={{ fontSize: 18, opacity: .6 }}>›</span>
+    </div>
   )
 }
 
@@ -334,17 +496,21 @@ function MinhaAuditoria({ uid }) {
   )
 }
 
+// 16/12/2026 (Bruno): toda venda validada desde o inicio conta; so o lead NOVO do periodo entra na conversao (entrega)
+const TIPO_ROT = { novo: 'Novo', retrabalho: 'Retrabalho (só venda)', busca_telefone: 'Busca por telefone (só venda)', lead_anterior: 'Lead anterior (só venda)', sem_lead: 'Sem lead (só venda)' }
+const rotTipo = (t) => TIPO_ROT[t] || 'Novo'
+
 function TabelaLeads({ itens }) {
   if (!itens) return <div style={{ fontSize: 12.5, color: '#64748b', marginTop: 8 }}>Carregando…</div>
-  if (!itens.length) return <div style={{ fontSize: 12.5, color: '#64748b', marginTop: 8 }}>Nenhum lead novo no período.</div>
+  if (!itens.length) return <div style={{ fontSize: 12.5, color: '#64748b', marginTop: 8 }}>Nenhum lead novo nem venda no período.</div>
   return (
     <div style={{ marginTop: 8, border: '1px solid #e5e7eb', borderRadius: 12, overflowX: 'auto', maxHeight: 320 }}>
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
         <thead><tr style={{ background: '#f8fafc', textAlign: 'left' }}>{['Lead', 'Tipo', 'Vendedor(a)', 'CPF', 'Recebido', 'Contrato validado'].map(h => <th key={h} style={{ padding: '7px 10px', fontWeight: 800, color: '#334155', position: 'sticky', top: 0, background: '#f8fafc' }}>{h}</th>)}</tr></thead>
-        <tbody>{itens.map(it => (
-          <tr key={it.lead_id} style={{ borderTop: '1px solid #f1f5f9', background: it.conta ? '#f0fdf4' : '#fff' }}>
-            <td style={{ padding: '6px 10px' }}>{it.nome || '—'} <span style={{ color: '#94a3b8' }}>#{it.lead_id}</span></td>
-            <td style={{ padding: '6px 10px', color: it.tipo === 'retrabalho' ? '#b45309' : '#334155' }}>{it.tipo === 'retrabalho' ? 'Retrabalho (só venda)' : 'Novo'}</td>
+        <tbody>{itens.map((it, i) => (
+          <tr key={`${it.lead_id || 'v'}-${it.cliente_id || i}`} style={{ borderTop: '1px solid #f1f5f9', background: it.conta ? '#f0fdf4' : '#fff' }}>
+            <td style={{ padding: '6px 10px' }}>{it.nome || '—'} {it.lead_id && <span style={{ color: '#94a3b8' }}>#{it.lead_id}</span>}</td>
+            <td style={{ padding: '6px 10px', color: it.tipo && it.tipo !== 'novo' ? '#b45309' : '#334155' }}>{rotTipo(it.tipo)}</td>
             <td style={{ padding: '6px 10px' }}>{it.vendedor || '—'}</td>
             <td style={{ padding: '6px 10px', fontVariantNumeric: 'tabular-nums' }}>{it.cpf}</td>
             <td style={{ padding: '6px 10px' }}>{fmtDataHora(it.entregue_em)}</td>
@@ -366,11 +532,11 @@ function AuditoriaAdmin({ linhas, grupos }) {
     supabase.rpc('campanha_auditoria', { p_vendedor: vid }).then(({ data }) => setItens(data?.ok ? data.itens : []), () => setItens([]))
   }, [vid])
   const sel = linhas.find(l => l.vendedor_id === vid)
-  const novos = itens ? itens.filter(i => i.tipo !== 'retrabalho').length : 0   // retrabalho nao conta como entrega
+  const novos = itens ? itens.filter(i => (i.tipo || 'novo') === 'novo').length : 0   // so lead novo conta como entrega
   const val = itens ? itens.filter(i => i.conta).length : 0
   const copiar = async () => {
     const cab = 'Vendedor\tLead\tTipo\tNome\tCPF\tRecebido em\tContrato validado\tValidado em'
-    const txt = [cab, ...(itens || []).map(i => [i.vendedor || sel?.nome, i.lead_id, i.tipo === 'retrabalho' ? 'Retrabalho' : 'Novo', i.nome, i.cpf, fmtDataHora(i.entregue_em), i.conta ? 'SIM' : 'NÃO', i.validado_em ? fmtDataHora(i.validado_em) : ''].join('\t'))].join('\n')
+    const txt = [cab, ...(itens || []).map(i => [i.vendedor || sel?.nome, i.lead_id, rotTipo(i.tipo), i.nome, i.cpf, fmtDataHora(i.entregue_em), i.conta ? 'SIM' : 'NÃO', i.validado_em ? fmtDataHora(i.validado_em) : ''].join('\t'))].join('\n')
     try { await navigator.clipboard.writeText(txt); setCopiado(true); setTimeout(() => setCopiado(false), 2500) } catch (_) {}
   }
   return (
@@ -423,7 +589,8 @@ function ConfigAdmin({ cfg, onSalvo }) {
   }
   const campo = { padding: 8, borderRadius: 9, border: '1px solid #cbd5e1', fontFamily: 'inherit', fontSize: 13, width: '100%', boxSizing: 'border-box' }
   const rot = (t, el) => <label style={{ display: 'grid', gap: 4, fontSize: 12, fontWeight: 700, color: '#334155' }}>{t}{el}</label>
-  const NOMES = { boas_vindas: 'Ao abrir (1x por dia)', faltam_dias: 'Ao abrir nos últimos 5 dias', subiu: 'Subiu de posição', bateu_minimo: 'Bateu o mínimo', ultrapassou: 'Ultrapassou alguém', top3: 'Entrou no top 3', abaixo_minimo: 'Abaixo do mínimo (na tela)' }
+  const NOMES = { boas_vindas: 'Ao abrir (1x por dia)', faltam_dias: 'Ao abrir nos últimos 5 dias', subiu: 'Subiu de posição', bateu_minimo: 'Bateu o mínimo', ultrapassou: 'Ultrapassou alguém', top3: 'Entrou no top 3', abaixo_minimo: 'Abaixo do mínimo (na tela)',
+    faixa_lider: 'Faixa · 1º lugar', faixa_lider_time: 'Faixa · time em 1º', faixa_subir: 'Faixa · para subir', faixa_subir_time: 'Faixa · time para subir', faixa_abaixo: 'Faixa · abaixo do mínimo', faixa_abaixo_time: 'Faixa · time abaixo do mínimo', faixa_fora: 'Faixa · fora do ranking', aviso_subiu: 'Aviso · subiu (título | subtítulo)', aviso_lider: 'Aviso · chegou em 1º (título | subtítulo)', aviso_passaram: 'Aviso · alguém passou (título | subtítulo)', comemoracao: 'Comemoração · título' }
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, fontWeight: 700 }}><input type="checkbox" checked={f.ativo} onChange={e => set('ativo', e.target.checked)} /> Campanha ligada</label>
@@ -436,7 +603,7 @@ function ConfigAdmin({ cfg, onSalvo }) {
         {rot('Piso de leads novos', <input style={campo} value={f.piso_leads_novos} onChange={e => set('piso_leads_novos', e.target.value)} />)}
         {(cfg.grupos || []).map(g => <div key={g.chave}>{rot(`Prêmios · ${g.nome} (1º, 2º… separados por vírgula)`, <input style={campo} value={f.premios[g.chave] || ''} onChange={e => setF(x => ({ ...x, premios: { ...x.premios, [g.chave]: e.target.value } }))} />)}</div>)}
       </div>
-      <div style={{ fontSize: 12, color: '#64748b' }}>Mensagens: uma por linha; o sistema sorteia. Pode usar {'{nome} {posicao} {dias} {falta} {minimo} {ultrapassado} {premio}'}.</div>
+      <div style={{ fontSize: 12, color: '#64748b' }}>Mensagens: uma por linha; o sistema sorteia. Pode usar {'{nome} {posicao} {dias} {falta} {minimo} {premio} {vendas} {alvo} {quem} {faltam_leads}'}.</div>
       {Object.keys(f.mensagens).map(k => <div key={k}>{rot(NOMES[k] || k, <textarea rows={3} style={{ ...campo, resize: 'vertical' }} value={f.mensagens[k]} onChange={e => setF(x => ({ ...x, mensagens: { ...x.mensagens, [k]: e.target.value } }))} />)}</div>)}
       <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
         <button onClick={salvar} style={{ padding: '9px 16px', borderRadius: 10, border: 'none', background: VERDE, color: '#fff', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>Salvar configuração</button>
@@ -449,7 +616,7 @@ function ConfigAdmin({ cfg, onSalvo }) {
 function Regras({ cfg, grupos }) {
   return (
     <div style={{ fontSize: 12, color: '#475569', background: '#f8fafc', borderRadius: 12, padding: '10px 12px', lineHeight: 1.55 }}>
-      <b>Como funciona:</b> conversão = contratos <b>validados</b> ÷ leads <b>novos</b> recebidos na campanha{grupos.some(g => g.tipo === 'time') ? ' (na liderança, somando o time inteiro do líder)' : ''}. Lead de retrabalho não conta como entrega, mas a venda validada dele conta. Assinatura sem validação, cancelado e expirado não contam.
+      <b>Como funciona:</b> conversão = contratos <b>validados</b> ÷ leads <b>novos</b> recebidos na campanha{grupos.some(g => g.tipo === 'time') ? ' (na liderança, somando o time inteiro do líder)' : ''}. Toda venda validada a partir do início da campanha conta (lead novo, retrabalho, busca por telefone ou lead anterior); só os leads novos entram na conta da conversão, então retrabalho não atrapalha. Assinatura sem validação, cancelado e expirado não contam.
       Mínimo de <b>{cfg.conversao_minima}%</b> para premiar (abaixo disso não premia, nem em 1º) e pelo menos <b>{cfg.piso_leads_novos}</b> leads novos para entrar no ranking. Empate: ganha quem tem mais validados.
       {' '}{grupos.map(g => `${g.nome}: ${(g.premios || []).map((p, i) => `${i + 1}º ${reais(p)}`).join(', ')}`).join(' · ')}.
       {cfg.fim ? ` Vale até ${new Date(cfg.fim).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}{cfg.pagamento ? `, pagamento em ${new Date(cfg.pagamento + 'T12:00:00').toLocaleDateString('pt-BR')}.` : '.'}
