@@ -758,7 +758,9 @@ export default function Layout({ children, page, setPage }) {
             </div>
           </div>
         )}
-        <div style={{ padding: isMobile ? '1rem' : '1.5rem', paddingTop: isMobile ? '72px' : '1.5rem', overflowY: 'auto', flex: 1 }}>
+        {/* 17/12/2026 (Bruno): faixa da campanha no topo de todas as abas (o CampanhaFimAno desenha aqui dentro) */}
+        <div id="kr-camp-faixa" style={{ position: 'sticky', top: isMobile ? 56 : 0, marginTop: isMobile ? 56 : 0, zIndex: 90 }} />
+        <div style={{ padding: isMobile ? '1rem' : '1.5rem', paddingTop: isMobile ? '1rem' : '1.5rem', overflowY: 'auto', flex: 1 }}>
           {children}
         </div>
       </div>
