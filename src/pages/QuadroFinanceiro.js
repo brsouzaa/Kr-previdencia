@@ -142,13 +142,20 @@ function montar(l, R, hoje) {
   })
   // 16/12/2026 (Bruno): DARF AUTOMATICA — vem das guias de complementacao do Protocolo (pagas pela KR).
   // Pago/vai pagar vem do Protocolo; aqui so ajusta valor/data (o banco grava de volta na pendencia).
+  // 18/12/2026 (Bruno/Fabio): pago/vai pagar pode ser marcado aqui (volta para o Protocolo) e da para lancar
+  // uma guia EXTRA que nao esta no Protocolo (fica so no quadro, item darf). vp = quanto ja foi pago.
   const guias = (l.guias || []).filter(g => g.valor != null)
   if (guias.length && !semDarf) {
+    const xd = it.darf || {}
+    const extra = xd.valor != null && Number(xd.valor) > 0 ? { v: Number(xd.valor), pago: !!xd.pago, d: xd.pago_em || null } : null
     const pagas = guias.filter(g => g.pago)
-    const ult = pagas.map(g => g.data).filter(Boolean).sort().pop()
+    const ult = [...pagas.map(g => g.data), extra && extra.pago ? extra.d : null].filter(Boolean).sort().pop()
+    const tudoPago = pagas.length === guias.length && (!extra || extra.pago)
     r.guias = guias
-    r.it.darf = { v: guias.reduce((a, g) => a + Number(g.valor || 0), 0),
-      pg: pagas.length === guias.length ? { d: ult || null, u: 'Protocolo' } : null, hist: null, auto: true }
+    r.darfExtra = extra
+    r.it.darf = { v: guias.reduce((a, g) => a + Number(g.valor || 0), 0) + (extra ? extra.v : 0),
+      vp: pagas.reduce((a, g) => a + Number(g.valor || 0), 0) + (extra && extra.pago ? extra.v : 0),
+      pg: tudoPago ? { d: ult || null, u: 'Protocolo' } : null, hist: null, auto: true }
   }
   // 16/12/2026 (Bruno): cliente que ainda nao chegou na data de pagamento NAO e inadimplente -> linha branca
   r.noPrazo = !r.pg && r.d >= hoje
@@ -156,7 +163,8 @@ function montar(l, R, hoje) {
 }
 const custoPrev = (r) => KEYS.reduce((a, k) => a + r.it[k].v, 0)
 const emp = (r) => r.fee - custoPrev(r)
-const empR = (r) => (r.pg ? r.fee : 0) - KEYS.reduce((a, k) => a + (r.it[k].pg ? r.it[k].v : 0), 0)
+const pagoV = (x) => (x.vp != null ? x.vp : x.pg ? x.v : 0)   // 18/12: DARF pode estar paga em parte (guia a guia)
+const empR = (r) => (r.pg ? r.fee : 0) - KEYS.reduce((a, k) => a + pagoV(r.it[k]), 0)
 
 export default function QuadroFinanceiro() {
   const { profile } = useAuth()
@@ -226,11 +234,12 @@ export default function QuadroFinanceiro() {
     .sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : String(a.n).localeCompare(String(b.n)))), [linhas, inP, FEmp, FE, FV, FS, FF, casaBusca])
 
   const S = useMemo(() => {
-    const a = { fee: 0, rec: 0, emp: 0 }
+    const a = { fee: 0, rec: 0, emp: 0, darfN: 0 }
     KEYS.forEach(k => { a[k] = 0; a[k + 'p'] = 0 })
     L.forEach(r => {
       a.fee += r.fee; if (r.pg) a.rec += r.fee; a.emp += emp(r)
-      KEYS.forEach(k => { a[k] += r.it[k].v; if (r.it[k].pg) a[k + 'p'] += r.it[k].v })
+      KEYS.forEach(k => { a[k] += r.it[k].v; a[k + 'p'] += pagoV(r.it[k]) })
+      if (r.it.darf.v > 0) a.darfN += 1
     })
     return a
   }, [L])
@@ -262,7 +271,9 @@ export default function QuadroFinanceiro() {
     const x = k === 'fee' ? { v: r.fee, pg: r.pg } : r.it[k]
     const meuAdmin = admins.find(a => a.id === profile?.id)
     if (k === 'darf' && r.guias) {
-      setForm({ u: meuAdmin ? meuAdmin.id : (admins[0]?.id || ''), g: r.guias.map(g => ({ id: g.id, v: String(g.valor), d: g.data ? String(g.data).slice(0, 10) : '', pago: g.pago })) })
+      const ex = r.darfExtra
+      setForm({ u: meuAdmin ? meuAdmin.id : (admins[0]?.id || ''), g: r.guias.map(g => ({ id: g.id, v: String(g.valor), d: g.data ? String(g.data).slice(0, 10) : '', pago: !!g.pago, pago0: !!g.pago })),
+        ex: { on: !!ex, v: ex ? String(ex.v) : '', d: ex && ex.d ? String(ex.d).slice(0, 10) : hoje, pago: ex ? ex.pago : true, on0: !!ex } })
       setCur({ r, k }); return
     }
     setForm({ d: x.pg?.d ? String(x.pg.d).slice(0, 10) : (k === 'fee' ? '' : hoje), v: String(x.v), u: meuAdmin ? meuAdmin.id : (admins[0]?.id || '') })
@@ -272,16 +283,28 @@ export default function QuadroFinanceiro() {
   async function salvarGuias() {
     if (!cur || salvando || !podeEditar) return
     const { r } = cur
-    const lista = form.g.map(g => ({ id: g.id, valor: Number(String(g.v).replace(',', '.')), data: g.d || null }))
+    const lista = form.g.map(g => ({ id: g.id, valor: Number(String(g.v).replace(',', '.')), data: g.d || null, pago: g.pago }))
     if (lista.some(g => !Number.isFinite(g.valor) || g.valor < 0)) { avisar('Valor inválido'); return }
+    const ex = form.ex || {}
+    const exV = ex.on ? Number(String(ex.v).replace(',', '.')) : 0
+    if (ex.on && (!Number.isFinite(exV) || exV <= 0)) { avisar('Valor da guia extra inválido'); return }
     if (!form.u) { avisar('Escolha o usuário que está alterando'); return }
     setSalvando(true)
     const { data, error } = await supabase.rpc('quadro_fin_darf_salvar', { p_posdef: r.id, p_guias: lista, p_usuario: form.u })
+    if (error || !data?.ok) { setSalvando(false); avisar(error?.message || data?.erro || 'Não foi possível salvar'); return }
+    // guia extra (fora do Protocolo): fica so no quadro, no item darf
+    let itens = null
+    const antes = r.darfExtra
+    const mudouExtra = ex.on !== !!antes || (ex.on && (exV !== antes.v || !!ex.pago !== antes.pago || (ex.pago && ex.d !== String(antes.d || '').slice(0, 10))))
+    if (mudouExtra) {
+      const rx = await supabase.rpc('quadro_fin_salvar', { p_posdef: r.id, p_item: 'darf', p_pago: ex.on ? !!ex.pago : false, p_valor: ex.on ? exV : 0, p_data: ex.d || hoje, p_usuario: form.u })
+      if (rx.error || !rx.data?.ok) { setSalvando(false); avisar(rx.error?.message || rx.data?.erro || 'Guia extra não foi salva'); return }
+      itens = rx.data.itens
+    }
     setSalvando(false)
-    if (error || !data?.ok) { avisar(error?.message || data?.erro || 'Não foi possível salvar'); return }
-    setDados(d => d && ({ ...d, linhas: d.linhas.map(l => (l.id !== r.id ? l : { ...l, guias: data.guias || l.guias })) }))
+    setDados(d => d && ({ ...d, linhas: d.linhas.map(l => (l.id !== r.id ? l : { ...l, guias: data.guias || l.guias, ...(itens ? { itens } : {}) })) }))
     setCur(null)
-    avisar(data.alteradas ? 'DARF atualizada aqui e no Protocolo · totais atualizados' : 'Nada mudou')
+    avisar(data.alteradas || mudouExtra ? 'DARF atualizada · totais atualizados' : 'Nada mudou')
   }
 
   async function salvar(pago) {
@@ -307,13 +330,13 @@ export default function QuadroFinanceiro() {
 
   function cell(r, k) {
     const x = k === 'fee' ? { v: r.fee, pg: r.pg } : r.it[k]
-    // valor zero = pessoa nao ganha nesse cliente: neutro e nao clicavel (DARF sempre abre, comeca vazio)
-    if (k !== 'fee' && !x.v && !(k === 'darf' && !x.pg && !r.semDarf)) return <td key={k} className="neu" style={{ color: 'var(--mut)' }}>—</td>
+    // 18/12/2026 (Fabio): valor zero tambem abre o pop-up (da para corrigir quem foi zerado por engano).
+    // So a DARF da RT continua fechada: e obrigacao da RT.
     if (k === 'darf' && r.semDarf && !x.v) return <td key={k} className="neu" style={{ color: 'var(--mut)' }}>—</td>
-    if (k === 'darf' && !x.v) return <td key={k} className="cl neu" style={{ color: 'var(--mut)' }} onClick={() => abrir(r, k)} title="Lançar DARF">—</td>
+    if (k !== 'fee' && !x.v) return <td key={k} className="cl neu" style={{ color: 'var(--mut)' }} onClick={() => abrir(r, k)} title={k === 'darf' ? 'Lançar DARF' : `Editar ${LBL[k]}`}>—</td>
     return (
       <td key={k} className={`cl ${x.pg ? 'ok' : r.noPrazo ? 'neu' : 'no'}`} onClick={() => abrir(r, k)}>
-        {brl(x.v)}{x.pg && <small>pago {br(x.pg.d)}</small>}
+        {brl(x.v)}{x.pg ? <small>pago {br(x.pg.d)}</small> : x.vp > 0 ? <small>pago {brl(x.vp)}</small> : null}
       </td>
     )
   }
@@ -330,7 +353,7 @@ export default function QuadroFinanceiro() {
     ['✅ Recebido até agora', S.rec, 'g', `${pct(S.rec, S.fee)}% do honorário`, '#16a34a', pct(S.rec, S.fee)],
     ['⏳ Inadimplência de honorário', inad, 'r', `${atras.length} atrasados · ${brl(aReceber)} a receber no prazo`, '#dc2626', pct(inad, S.fee)],
     ['💸 Já pago à equipe', outEq, '', `falta pagar ${brl(devEq)}`, '#7c3aed', pct(outEq, outEq + devEq)],
-    ['🧾 DARF paga', S.darfp, '', S.darf ? `falta pagar ${brl(S.darf - S.darfp)} · total ${brl(S.darf)}` : 'nenhuma DARF no filtro', '#a16207', S.darf ? pct(S.darfp, S.darf) : null],
+    ['🧾 DARF paga', S.darfp, '', S.darf ? `${S.darfN} cliente${S.darfN === 1 ? '' : 's'} · falta pagar ${brl(S.darf - S.darfp)} · total ${brl(S.darf)}` : 'nenhuma DARF no filtro', '#a16207', S.darf ? pct(S.darfp, S.darf) : null],
     ['🏦 Lucro (caixa)', sobra, 'e', 'recebido − equipe − DARF pagos', '#2563eb', null],
     ['📈 Lucro (previsto)', S.emp, 'e', `margem ${pct(S.emp, S.fee)}% do honorário`, '#1e40af', null],
   ]
@@ -457,22 +480,43 @@ export default function QuadroFinanceiro() {
             <p>Complementação de guia paga pela KR · vem do Protocolo. Mudar o valor aqui atualiza o Protocolo e o Acompanhamento.</p>
             {form.g.map((g, i) => (
               <div key={g.id} style={{ borderTop: i ? '1px solid var(--bd)' : 'none', paddingTop: i ? 8 : 0, marginTop: i ? 8 : 0 }}>
-                <label>Guia {form.g.length > 1 ? i + 1 : ''} · {g.pago ? 'paga' : 'vai pagar'} (Protocolo)</label>
+                <label>Guia {form.g.length > 1 ? i + 1 : ''} (Protocolo)</label>
                 <div style={{ display: 'flex', gap: 8 }}>
-                  <input type="number" step="0.01" min="0" value={g.v} disabled={!podeEditar} title="Valor (R$)"
+                  <select value={g.pago ? 'pago' : 'vai'} disabled={!podeEditar} title="Situação da guia" style={{ flex: '0 0 108px', minWidth: 0 }}
+                    onChange={e => setForm(f => ({ ...f, g: f.g.map((y, j) => (j === i ? { ...y, pago: e.target.value === 'pago' } : y)) }))}>
+                    <option value="vai">Vai pagar</option><option value="pago">Pago</option>
+                  </select>
+                  <input type="number" step="0.01" min="0" value={g.v} disabled={!podeEditar} title="Valor (R$)" style={{ flex: '1 1 80px', minWidth: 0 }}
                     onChange={e => setForm(f => ({ ...f, g: f.g.map((y, j) => (j === i ? { ...y, v: e.target.value } : y)) }))} />
-                  <input type="date" value={g.d} disabled={!podeEditar} title="Data do pagamento"
+                  <input type="date" value={g.d} disabled={!podeEditar} title="Data do pagamento" style={{ flex: '0 0 138px', minWidth: 0 }}
                     onChange={e => setForm(f => ({ ...f, g: f.g.map((y, j) => (j === i ? { ...y, d: e.target.value } : y)) }))} />
                 </div>
               </div>
+            ))}
+            {form.ex && (form.ex.on ? (
+              <div style={{ borderTop: '1px solid var(--bd)', paddingTop: 8, marginTop: 8 }}>
+                <label>Guia extra · não está no Protocolo (fica só no quadro)</label>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <select value={form.ex.pago ? 'pago' : 'vai'} disabled={!podeEditar} style={{ flex: '0 0 108px', minWidth: 0 }} onChange={e => setForm(f => ({ ...f, ex: { ...f.ex, pago: e.target.value === 'pago' } }))}>
+                    <option value="vai">Vai pagar</option><option value="pago">Pago</option>
+                  </select>
+                  <input type="number" step="0.01" min="0" value={form.ex.v} disabled={!podeEditar} placeholder="R$" title="Valor (R$)" style={{ flex: '1 1 80px', minWidth: 0 }}
+                    onChange={e => setForm(f => ({ ...f, ex: { ...f.ex, v: e.target.value } }))} />
+                  <input type="date" value={form.ex.d} disabled={!podeEditar} title="Data do pagamento" style={{ flex: '0 0 138px', minWidth: 0 }}
+                    onChange={e => setForm(f => ({ ...f, ex: { ...f.ex, d: e.target.value } }))} />
+                </div>
+                {podeEditar && <button className="btn" style={{ marginTop: 6 }} onClick={() => setForm(f => ({ ...f, ex: { ...f.ex, on: false } }))}>Remover guia extra</button>}
+              </div>
+            ) : podeEditar && (
+              <button className="btn" style={{ marginTop: 10 }} onClick={() => setForm(f => ({ ...f, ex: { ...f.ex, on: true } }))}>+ Adicionar guia paga (fora do Protocolo)</button>
             ))}
             <label>Usuário que está alterando</label>
             <select value={form.u} disabled={!podeEditar} onChange={e => setForm(f => ({ ...f, u: e.target.value }))}>
               {admins.map(a => <option key={a.id} value={a.id}>{a.nome}</option>)}
             </select>
-            <p style={{ margin: '10px 0 0' }}>Pago ou "vai pagar" é marcado no Protocolo (pendência de complementação).{!podeEditar && <><br /><b>Só visualização.</b></>}</p>
+            <p style={{ margin: '10px 0 0' }}>Valor, data e "pago / vai pagar" das guias voltam para a pendência de complementação no Protocolo.{!podeEditar && <><br /><b>Só visualização.</b></>}</p>
             <div className="ac">
-              {podeEditar && <button className="btn p" disabled={salvando} onClick={salvarGuias}>{salvando ? 'Salvando…' : 'Salvar valores'}</button>}
+              {podeEditar && <button className="btn p" disabled={salvando} onClick={salvarGuias}>{salvando ? 'Salvando…' : 'Salvar'}</button>}
               <button className="btn" onClick={() => setCur(null)}>{podeEditar ? 'Cancelar' : 'Fechar'}</button>
             </div>
           </div>
@@ -546,7 +590,7 @@ function GraficoEvolucao({ linhas, times, hoje }) {
         p.fee += r.fee; KEYS.forEach(k => { p[k] += r.it[k].v }); p.emp += emp(r)
       } else {
         if (r.pg) p.fee += r.fee
-        KEYS.forEach(k => { if (r.it[k].pg) p[k] += r.it[k].v })
+        KEYS.forEach(k => { p[k] += pagoV(r.it[k]) })
         p.emp += empR(r)
       }
     })
