@@ -186,12 +186,29 @@ export default function MeusClientes({ onAbrirNovo }) {
     cancelado: 9,
   }
 
+  // 21/12/2026 (Bruno): achar a cliente pelo telefone ANTIGO ou pelo NOVO (o que a vendedora colocou na
+  // mesa do retroativo). O banco devolve so os ids dos clientes cujo lead tem esse numero; a tela cruza
+  // com a lista que ja carregou (a RLS de clientes continua valendo).
+  const [idsTel, setIdsTel] = useState(() => new Set())
+  useEffect(() => {
+    const b = busca.trim()
+    const d = b.replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '')
+    if (/[a-zA-ZÀ-ÿ]/.test(b) || d.length < 10) { setIdsTel(new Set()); return }
+    let vivo = true
+    const t = setTimeout(() => {
+      supabase.rpc('clientes_ids_por_telefone', { p_tel: d }).then(({ data, error }) => {
+        if (vivo) setIdsTel(new Set(!error && Array.isArray(data) ? data : []))
+      })
+    }, 400)
+    return () => { vivo = false; clearTimeout(t) }
+  }, [busca])
+
   const filtrados = clientes
     .filter(c => {
       if (filtroStatus !== 'todos' && c.status !== filtroStatus) return false
       if (busca) {
         const b = busca.toLowerCase()
-        return c.nome.toLowerCase().includes(b) || c.cpf.includes(b) || c.telefone.includes(b)
+        return c.nome.toLowerCase().includes(b) || c.cpf.includes(b) || c.telefone.includes(b) || idsTel.has(c.id)
       }
       return true
     })
