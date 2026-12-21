@@ -594,6 +594,23 @@ export default function Clientes() {
   }, [advogados, buscaAdvogado])
   const countComDoc = useMemo(() => clientes.filter(temDoc).length, [clientes, temDoc])
 
+  // 21/12/2026 (Bruno): achar a cliente pelo telefone ANTIGO ou pelo NOVO (o que a vendedora colocou na
+  // mesa do retroativo). O banco devolve so os ids dos clientes cujo lead tem esse numero; a tela cruza
+  // com a lista que ja carregou (a RLS de clientes continua valendo).
+  const [idsTel, setIdsTel] = useState(() => new Set())
+  useEffect(() => {
+    const b = busca.trim()
+    const d = b.replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '')
+    if (/[a-zA-ZÀ-ÿ]/.test(b) || d.length < 10) { setIdsTel(new Set()); return }
+    let vivo = true
+    const t = setTimeout(() => {
+      supabase.rpc('clientes_ids_por_telefone', { p_tel: d }).then(({ data, error }) => {
+        if (vivo) setIdsTel(new Set(!error && Array.isArray(data) ? data : []))
+      })
+    }, 400)
+    return () => { vivo = false; clearTimeout(t) }
+  }, [busca])
+
   const filtrados = useMemo(() => {
     return clientes
       .filter(c => {
@@ -619,6 +636,7 @@ export default function Clientes() {
             const cpfDig = (c.cpf || '').replace(/\D/g, '')
             const telDig = tira55((c.telefone || '').replace(/\D/g, ''))
             if (cpfDig.includes(bDig) || telDig.includes(q)) return true
+            if (idsTel.has(c.id)) return true
             // telefone sem o 9 (ou com o 9 a mais): DDD + 8 ultimos digitos
             return q.length >= 8 && telDig.slice(-8) === q.slice(-8)
               && (q.length < 10 || telDig.slice(0, 2) === q.slice(0, 2))
@@ -630,7 +648,7 @@ export default function Clientes() {
         return true
       })
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
-  }, [clientes, prints, busca, filtroStatus, filtroProduto, filtroAdvogado, soDocumentos, temDoc])
+  }, [clientes, prints, busca, filtroStatus, filtroProduto, filtroAdvogado, soDocumentos, temDoc, idsTel])
 
   useEffect(() => { setLimite(80) }, [busca, filtroStatus, filtroProduto, filtroAdvogado, soDocumentos, periodo])
 
