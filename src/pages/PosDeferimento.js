@@ -82,6 +82,29 @@ const txtExtrato = (c) => {
   return `ligar no INSS (data e valor) · há ${txtHoras(h)}`
 }
 // dias depois da data do pagamento (negativo = ainda vai cair)
+// 22/12/2026 (Bruno): aba "Cancelados e indeferidos" da vendedora. "novo" = saiu hoje ou ontem (e o numero na aba).
+const ETAPA_CANC = {
+  indeferido: { rot: '⛔ Indeferido pelo INSS', cor: '#dc2626' },
+  cancelado_inss: { rot: '🏛️ Cancelado no INSS', cor: '#b45309' },
+  cancelado: { rot: '🚫 Cancelado', cor: '#64748b' },
+}
+const cancNovo = (c) => { const d = diaBR(c && c.desde); return !!d && (d === hojeISO() || d === diaBR(Date.now() - 86400000)) }
+// periodo da aba -> [inicio, fim] em 'AAAA-MM-DD'. '30' = null (usa a lista padrao, que ja se atualiza sozinha).
+// 'datas' sem o "ate" vai ate hoje; sem o "de" ainda nao busca.
+const cancFaixa = (per, datas) => {
+  const hoje = hojeISO()
+  if (per === 'mes') return [hoje.slice(0, 7) + '-01', hoje]
+  if (per === 'mes_passado') {
+    let y = Number(hoje.slice(0, 4)); let m = Number(hoje.slice(5, 7)) - 1
+    if (m === 0) { m = 12; y -= 1 }
+    const mm = String(m).padStart(2, '0')
+    const ult = new Date(Date.UTC(y, m, 0)).getUTCDate()
+    return [`${y}-${mm}-01`, `${y}-${mm}-${String(ult).padStart(2, '0')}`]
+  }
+  if (per === 'datas') return datas && datas.de ? [datas.de, datas.ate || hoje] : null
+  return null
+}
+const CANC_PERIODOS = [['30', 'Últimos 30 dias'], ['mes', 'Este mês'], ['mes_passado', 'Mês passado'], ['datas', 'Escolher datas']]
 const diasApos = (iso) => (iso ? Math.round((new Date(hojeISO() + 'T12:00:00') - new Date(iso + 'T12:00:00')) / 86400000) : null)
 const atrasado = (c) => ESPERANDO.includes(c.etapa) && !!c.data_pagamento && diasApos(c.data_pagamento) > 0
 const inadimplente = (c) => ESPERANDO.includes(c.etapa) && !!c.data_pagamento && diasApos(c.data_pagamento) > DIAS_INADIMPLENTE
@@ -1413,6 +1436,15 @@ export default function PosDeferimento() {
   const [inss, setInss] = useState([])
   const [pends, setPends] = useState([])
   const [resultados, setResultados] = useState([])   // 02/11: deferidos e indeferidos do Protocolo (posdef_resultados_inss)
+  // 22/12/2026 (Bruno): aba "Cancelados e indeferidos" — a vendedora ve as clientes dela que SAIRAM do Acompanhamento
+  // (cancelado, cancelado no INSS, indeferido) nos ultimos 30 dias, com data e motivo. Antes elas sumiam sem aviso.
+  // So leitura (banco: posdef_vend_cancelados). Vendedora e admin; a tela do time do pos nao muda.
+  const verCanc = (soLeitura && !soFunil) || profile?.role === 'admin'
+  const [cancelados, setCancelados] = useState([])   // ultimos 30 dias: lista padrao da aba e o numero na aba
+  // periodo escolhido pela vendedora: '30' (padrao) | 'mes' | 'mes_passado' | 'datas'
+  const [cancPer, setCancPer] = useState('30')
+  const [cancDatas, setCancDatas] = useState({ de: '', ate: '' })
+  const [cancLista, setCancLista] = useState(null)   // lista do periodo (fora do padrao); null = carregando
   const [rsPer, setRsPer] = useState('hoje')
   // 09/11 (Bruno): filtro por datas escolhidas (de / ate) alem de hoje, semana, mes e todos
   const [rsDatas, setRsDatas] = useState({ de: '', ate: '' })
@@ -1630,9 +1662,24 @@ export default function PosDeferimento() {
     if (i) setInss(Array.isArray(i.data) ? i.data : [])
     if (p) setPends(Array.isArray(p.data) ? p.data : [])
     if (r) setResultados(Array.isArray(r.data) ? r.data : [])
-  }, [mostrar, soLeitura, soFunil])
+    if (verCanc) supabase.rpc('posdef_vend_cancelados').then(({ data, error }) => { if (!error && data?.ok) setCancelados(Array.isArray(data.casos) ? data.casos : []) }, () => {})
+  }, [mostrar, soLeitura, soFunil, verCanc])
   useEffect(() => { carregar() }, [carregar])
   useEffect(() => { const t = setInterval(carregar, 60000); return () => clearInterval(t) }, [carregar])
+  // 22/12/2026 (Bruno): aba Cancelados e indeferidos — periodo livre (este mes, mes passado ou datas escolhidas)
+  useEffect(() => {
+    if (!verCanc || aba !== 'cancelados') return
+    const fx = cancFaixa(cancPer, cancDatas)
+    if (!fx) return
+    let vivo = true
+    setCancLista(null)
+    supabase.rpc('posdef_vend_cancelados', { p_ini: fx[0], p_fim: fx[1] }).then(({ data, error }) => {
+      if (!vivo) return
+      if (error || !data?.ok) { setCancLista([]); mostrar('Erro ao carregar: ' + (error?.message || data?.erro || ''), 'erro'); return }
+      setCancLista(Array.isArray(data.casos) ? data.casos : [])
+    }, () => { if (vivo) setCancLista([]) })
+    return () => { vivo = false }
+  }, [verCanc, aba, cancPer, cancDatas, mostrar])
   useEffect(() => {
     const f = (e) => { if (e.key === 'Escape') { if (inssDe) setInssDe(null); else if (!modal && !resolver && !guiaDe) setAberto(null) } }
     window.addEventListener('keydown', f)
@@ -2917,13 +2964,74 @@ NÃO somente se: a imagem estiver claramente montada/editada, não for uma conve
     </div>
   )
 
+  // ------------------------------------------------------------ cancelados e indeferidos (22/12/2026, Bruno)
+  // Clientes que sairam do Acompanhamento: a vendedora fica sabendo aqui, com a data e o motivo que o time escreveu.
+  function canceladosView() {
+    const faixa = cancFaixa(cancPer, cancDatas)
+    const faltaData = cancPer === 'datas' && !cancDatas.de
+    const base = cancPer === '30' ? cancelados : (faltaData ? [] : cancLista)
+    const itens = (base || []).filter(casa)
+    const rotPer = cancPer === '30' ? 'nos últimos 30 dias' : faixa ? `de ${fmtData(faixa[0])} a ${fmtData(faixa[1])}` : ''
+    const dataSt = { padding: '6px 8px', borderRadius: 9, border: `1px solid ${hexA('#0f172a', 0.15)}`, fontSize: 12.5, fontFamily: 'inherit', background: '#fff' }
+    return (
+      <div style={{ display: 'grid', gap: 10 }}>
+        <div style={{ ...card, padding: '12px 16px', display: 'grid', gap: 10 }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            <span style={{ fontSize: 12, color: cores.suave, marginRight: 2 }}>Período:</span>
+            {CANC_PERIODOS.map(([k, r]) => (
+              <button key={k} onClick={() => setCancPer(k)} style={{ ...btn('#2563eb', cancPer === k), padding: '5px 11px', fontSize: 12.5 }}>{r}</button>
+            ))}
+            {cancPer === 'datas' && (
+              <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 12.5, color: cores.suave }}>
+                de <input type="date" value={cancDatas.de} max={cancDatas.ate || hojeISO()} onChange={e => setCancDatas(d => ({ ...d, de: e.target.value }))} style={dataSt} />
+                até <input type="date" value={cancDatas.ate} min={cancDatas.de || undefined} max={hojeISO()} onChange={e => setCancDatas(d => ({ ...d, ate: e.target.value }))} style={dataSt} />
+              </span>
+            )}
+          </div>
+          <div style={{ fontSize: 13, color: cores.suave }}>
+            {profile?.role === 'admin' ? 'Clientes de todas as vendedoras' : 'Suas clientes'} que saíram do Acompanhamento {rotPer} — cancelado, cancelado no INSS ou indeferido.
+            {' '}Use o motivo para avisar a cliente ou ver se dá para recuperar.
+            {base && !faltaData ? <> <b style={{ color: cores.texto }}>{itens.length}</b> cliente{itens.length === 1 ? '' : 's'}.</> : null}
+          </div>
+        </div>
+        {faltaData ? (
+          <div style={{ ...card, padding: 40, textAlign: 'center', color: cores.suave }}>Escolha a data inicial (e, se quiser, a final) para ver o período.</div>
+        ) : base === null ? (
+          <div style={{ ...card, padding: 40, textAlign: 'center', color: cores.suave }}>Carregando…</div>
+        ) : itens.length === 0 ? (
+          <div style={{ ...card, padding: 40, textAlign: 'center', color: cores.suave }}>Nenhuma cliente cancelada ou indeferida {rotPer}.</div>
+        ) : itens.map(c => {
+          const et = ETAPA_CANC[c.etapa] || ETAPA_CANC.cancelado
+          return (
+            <div key={c.caso_id} style={{ ...card, padding: '12px 16px', borderLeft: `4px solid ${et.cor}`, display: 'grid', gap: 6 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <b style={{ fontSize: 14.5, color: cores.texto }}>{c.nome}</b>
+                <Chip cor={et.cor} forte>{et.rot}</Chip>
+                {cancNovo(c) && <Chip cor="#2563eb">novo</Chip>}
+                <span style={{ marginLeft: 'auto', fontSize: 12.5, color: cores.suave }}>{fmtDataHora(c.desde)}</span>
+              </div>
+              <div style={{ fontSize: 12.5, color: cores.suave }}>
+                {fmtCpf(c.cpf)} · {fmtTel(c.telefone)}{profile?.role === 'admin' && c.vendedora_nome ? ` · venda: ${c.vendedora_nome}` : ''}{c.data_venda ? ` · vendida em ${fmtData(String(c.data_venda).slice(0, 10))}` : ''}
+              </div>
+              <div style={{ fontSize: 13, color: c.motivo ? cores.texto : cores.suave }}>
+                <b>Motivo:</b> {c.motivo || 'não informado pelo time — pergunte ao responsável do protocolo.'}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    )
+  }
+
   // ------------------------------------------------------------ render
   const totalAtivos = (lista || []).filter(c => ATIVAS.includes(c.etapa)).length
+  const abaCanc = ['cancelados', '🚫 Cancelados e indeferidos']   // 22/12/2026 (Bruno)
   const ABAS = soFunil ? [['funil', '▦ Funil']]
     : soLeitura
-    ? [['pagamentos', '💰 Pagamentos'], ['funil', '▦ Funil'], ['calendario', '🗓️ Calendário'], ['lista', '☰ Todos'], ['agenda', '📅 Agenda']]
-    : [['inicio', '🏠 Início'], ['pagamentos', '💰 Pagamentos'], ['funil', '▦ Funil'], ['protocolados', '📨 Protocolados'], ['deferidos', '✅ Deferidos'], ['indeferidos', '⛔ Indeferidos'], ['pendencias', '📌 Pendências'], ['inss', '🏛️ No INSS'], ['calendario', '🗓️ Calendário'], ['inadimplencia', '📉 Inadimplência'], ['lista', '☰ Todos'], ['agenda', '📅 Agenda']]
-  const badge = { pagamentos: contaPg.hoje + contaPg.amanha + contaPg.atrasados, agenda: agenda.atrasados.length + agenda.hoje.length, pendencias: conta.pendAbertas, inss: inssF.length, deferidos: resultadosF.filter(c => ehDeferido(c) && noPeriodoAnot(c, 'hoje')).length, indeferidos: resultadosF.filter(c => !ehDeferido(c) && noPeriodoAnot(c, 'hoje')).length }
+    ? [['pagamentos', '💰 Pagamentos'], ['funil', '▦ Funil'], ['calendario', '🗓️ Calendário'], ['lista', '☰ Todos'], ['agenda', '📅 Agenda'], abaCanc]
+    : [['inicio', '🏠 Início'], ['pagamentos', '💰 Pagamentos'], ['funil', '▦ Funil'], ['protocolados', '📨 Protocolados'], ['deferidos', '✅ Deferidos'], ['indeferidos', '⛔ Indeferidos'], ['pendencias', '📌 Pendências'], ['inss', '🏛️ No INSS'], ['calendario', '🗓️ Calendário'], ['inadimplencia', '📉 Inadimplência'], ['lista', '☰ Todos'], ['agenda', '📅 Agenda'], ...(profile?.role === 'admin' ? [abaCanc] : [])]
+  const badge = { pagamentos: contaPg.hoje + contaPg.amanha + contaPg.atrasados, agenda: agenda.atrasados.length + agenda.hoje.length, pendencias: conta.pendAbertas, inss: inssF.length, deferidos: resultadosF.filter(c => ehDeferido(c) && noPeriodoAnot(c, 'hoje')).length, indeferidos: resultadosF.filter(c => !ehDeferido(c) && noPeriodoAnot(c, 'hoje')).length,
+    cancelados: cancelados.filter(c => cancNovo(c)).length }
   return (
     <div style={{ display: 'grid', gap: 16, maxWidth: 1600, margin: '0 auto' }}>
       <style>{`
@@ -2977,6 +3085,7 @@ NÃO somente se: a imagem estiver claramente montada/editada, não for uma conve
         : aba === 'protocolados' ? protocoladosView()
         : aba === 'deferidos' ? resultadosView('def')
         : aba === 'indeferidos' ? resultadosView('indef')
+        : aba === 'cancelados' ? canceladosView()
         : aba === 'pagamentos' && lista.length ? pagamentosView
         : lista.length === 0 && aba !== 'inadimplencia' ? <div style={{ ...card, padding: 40, textAlign: 'center', color: cores.suave }}>Nenhum caso deferido {soLeitura ? 'das suas vendas' : 'na sua carteira'} ainda. Quando a advogada marcar "Deferido", o caso aparece aqui sozinho.</div>
         : aba === 'agenda' ? agendaView : aba === 'funil' ? funil : aba === 'calendario' ? calendario : aba === 'inadimplencia' ? inadView : listaView}
