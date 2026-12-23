@@ -13,6 +13,9 @@ import { useAuth } from '../lib/AuthContext'
 // 16/12/2026 (Bruno): honorario alterado aqui ATUALIZA o Acompanhamento (posdef_casos.honorario_valor) — o banco faz.
 // Acesso: admin + Haru (o banco confere de novo). "Usuario que esta alterando" = so admins.
 // Valores de comissao: configuraveis (fin_times.comissao_contrato + app_config quadro_fin_regras).
+// 23/12/2026 (Bruno/Fabio): 1) somatorio (pago / em aberto) na linha cinza de cada data; 2) Karol so nos MANUAIS do
+// call center (regra karol.so_manual); 3) DARF: guia zerada nao segura a baixa + botao "Salvar como pago";
+// 4) Quadro de Deferido: deferidos que ainda nao tem data de recebimento, por semana do deferimento (so leitura).
 
 const KEYS = ['com', 'fabio', 'bruno', 'maithe', 'karol', 'darf']
 const LBL = { fee: 'Honorário', com: 'Comissão vendedor', fabio: 'Fabio', bruno: 'Bruno', maithe: 'Maithe', karol: 'Karol', darf: 'DARF', emp: 'Lucro' }
@@ -36,6 +39,13 @@ const CSS = `
 .qf td{padding:0 10px;height:40px;border-bottom:1px solid var(--bd);text-align:right;white-space:nowrap}
 .qf th:nth-child(-n+3),.qf td:nth-child(-n+3){text-align:left}
 .qf tr.gh td{background:var(--hd);font-weight:700;font-size:12px;height:30px;color:var(--mut)}
+.qf tr.gh td.sm{text-align:right;font-size:10px;font-weight:600;line-height:1.35;padding:4px 8px;font-variant-numeric:tabular-nums}
+.qf tr.gh td.sm b{display:block;font-weight:700}.qf tr.gh td.sm .g{color:var(--okt)}.qf tr.gh td.sm .r{color:var(--not)}.qf tr.gh td.sm .e{color:var(--empt);font-size:11px}
+.qf tr.gh td.gt{white-space:normal;line-height:1.3;padding:5px 10px}.qf tr.gh td.gt small{display:block;font-size:11px;font-weight:600;opacity:1;line-height:1.35;color:#374151}
+.qf .topo{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.qf .modo{display:flex;flex-direction:column;gap:4px;border:1px solid var(--bd);border-radius:12px;padding:8px 14px;background:var(--card);margin-bottom:10px}
+.qf .modo label{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;cursor:pointer}.qf .modo input{accent-color:var(--pri);margin:0}
+.qf .fp.INDEF{background:#f3f4f6;color:#6b7280}
 .qf .fp{font-size:11px;font-weight:700;padding:3px 8px;border-radius:8px}.qf .fp.PREVSEMPRE{background:#ede9fe;color:#5b21b6}.qf .fp.MANUAL{background:#fef3c7;color:#92400e}
 .qf td.cl{cursor:pointer;transition:filter .15s}.qf td.cl:hover{filter:brightness(.95);outline:2px solid var(--pri);outline-offset:-2px}
 .qf .ok{background:var(--ok);color:var(--okt)}.qf .no{background:var(--no);color:var(--not)}.qf .emp{background:var(--emp);color:var(--empt);font-weight:600}
@@ -83,6 +93,8 @@ const br = (s) => (s ? String(s).slice(0, 10).split('-').reverse().slice(0, 2).j
 const brAno = (s) => (s ? String(s).slice(0, 10).split('-').reverse().join('/') : '')
 const segunda = (iso) => { const d = new Date(iso + 'T12:00:00'); const w = (d.getDay() + 6) % 7; d.setDate(d.getDate() - w); return d.toISOString().slice(0, 10) }
 const somaDias = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10) }
+// 23/12/2026: recorte da semana do Quadro de Deferido = segunda a domingo (o mesmo do filtro "Semana"), com o nome da terca
+const nomeSemana = (seg) => `Semana do dia ${brAno(somaDias(seg, 1))}`
 // 16/12/2026 (Bruno): EMPRESA separada — a RT CREDITOS (time 'rt') nao entra nos numeros da KR. Padrao: KR.
 const EMPRESAS = [['kr', 'KR'], ['rt', 'RT CRÉDITOS'], ['', 'Todas']]
 const empresaDe = (t) => (t === 'rt' ? 'rt' : 'kr')
@@ -109,7 +121,8 @@ function valorPadrao(k, l, R) {
   if (k === 'fabio') return zero(R.fabio?.zero_times) ? 0 : Number(R.fabio?.valor) || 0
   if (k === 'bruno') return zero(R.bruno?.zero_times) ? 0 : Number(R.bruno?.valor) || 0
   if (k === 'maithe') return (R.maithe?.so_prevsempre && !prev) ? 0 : Number(R.maithe?.valor) || 0
-  if (k === 'karol') return (R.karol?.so_times || []).includes(t) ? Number(R.karol?.valor) || 0 : 0
+  // 23/12/2026 (Fabio): Karol recebe so nos MANUAIS do call center; PrevSempre e da Maithe
+  if (k === 'karol') return (R.karol?.so_times || []).includes(t) && !(R.karol?.so_manual && prev) ? Number(R.karol?.valor) || 0 : 0
   return 0 // darf: comeca vazio
 }
 
@@ -150,7 +163,8 @@ function montar(l, R, hoje) {
     const extra = xd.valor != null && Number(xd.valor) > 0 ? { v: Number(xd.valor), pago: !!xd.pago, d: xd.pago_em || null } : null
     const pagas = guias.filter(g => g.pago)
     const ult = [...pagas.map(g => g.data), extra && extra.pago ? extra.d : null].filter(Boolean).sort().pop()
-    const tudoPago = pagas.length === guias.length && (!extra || extra.pago)
+    // 23/12/2026 (Fabio): guia com R$ 0 nao conta — antes uma guia zerada em "vai pagar" segurava a DARF inteira em aberto
+    const tudoPago = guias.every(g => g.pago || !Number(g.valor)) && (!extra || extra.pago)
     r.guias = guias
     r.darfExtra = extra
     r.it.darf = { v: guias.reduce((a, g) => a + Number(g.valor || 0), 0) + (extra ? extra.v : 0),
@@ -161,6 +175,14 @@ function montar(l, R, hoje) {
   r.noPrazo = !r.pg && r.d >= hoje
   return r
 }
+// 23/12/2026: linha do Quadro de Deferido — a data que manda e a do deferimento; nada vence (linha branca)
+function montarDef(l, R, hoje) {
+  const semForma = !l.prevsempre && l.etapa === 'deferido'   // ainda nao passou pelo passo do PrevSempre
+  const r = montar({ ...l, data_pagamento: l.data_deferimento }, R, hoje)
+  if (semForma) { r.f = 'A DEFINIR'; r.it.maithe = { v: 0, pg: null }; r.it.karol = { v: 0, pg: null } }
+  r.noPrazo = true
+  return r
+}
 const custoPrev = (r) => KEYS.reduce((a, k) => a + r.it[k].v, 0)
 const emp = (r) => r.fee - custoPrev(r)
 const pagoV = (x) => (x.vp != null ? x.vp : x.pg ? x.v : 0)   // 18/12: DARF pode estar paga em parte (guia a guia)
@@ -169,6 +191,8 @@ const empR = (r) => (r.pg ? r.fee : 0) - KEYS.reduce((a, k) => a + pagoV(r.it[k]
 export default function QuadroFinanceiro() {
   const { profile } = useAuth()
   const [dados, setDados] = useState(null)
+  const [modo, setModo] = useState('fin')   // 23/12/2026 (Fabio): fin = Quadro Financeiro (sempre abre nele) | def = Quadro de Deferido
+  const ehDef = modo === 'def'
   const [erro, setErro] = useState('')
   const [P, setP] = useState('mes')   // 16/12/2026 (Bruno): abre no mes atual
   const [PD, setPD] = useState({ de: '', ate: '' })   // periodo especifico (entre duas datas)
@@ -197,20 +221,22 @@ export default function QuadroFinanceiro() {
   const R = useMemo(() => dados?.regras || {}, [dados])
   const hoje = isoHoje()
   const linhas = useMemo(() => (dados?.linhas || []).map(l => montar(l, R, hoje)), [dados, R, hoje])
+  const defs = useMemo(() => (dados?.deferidos || []).map(l => montarDef(l, R, hoje)), [dados, R, hoje])
+  const fonte = ehDef ? defs : linhas
   const admins = dados?.admins || []
   const podeEditar = !!dados?.pode_editar
 
   const times = useMemo(() => {
     const m = new Map()
-    linhas.filter(r => r.t !== 'rt').forEach(r => { if (!m.has(r.t)) m.set(r.t, r.tn) })   // RT so no filtro de empresa
+    fonte.filter(r => r.t !== 'rt').forEach(r => { if (!m.has(r.t)) m.set(r.t, r.tn) })   // RT so no filtro de empresa
     const ordem = (dados?.times || []).map(t => t.chave)
     return [...m.entries()].sort((a, b) => (ordem.indexOf(a[0]) + 1 || 99) - (ordem.indexOf(b[0]) + 1 || 99))
-  }, [linhas, dados])
+  }, [fonte, dados])
   const vendedores = useMemo(() => {
     const m = new Map()
-    linhas.filter(r => (!FEmp || empresaDe(r.t) === FEmp) && (!FE || r.t === FE)).forEach(r => { if (!m.has(r.sid)) m.set(r.sid, r.s) })
+    fonte.filter(r => (!FEmp || empresaDe(r.t) === FEmp) && (!FE || r.t === FE)).forEach(r => { if (!m.has(r.sid)) m.set(r.sid, r.s) })
     return [...m.entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1])))
-  }, [linhas, FE, FEmp])
+  }, [fonte, FE, FEmp])
 
   const inP = useCallback((r) => {
     if (P === 'all') return true
@@ -229,9 +255,21 @@ export default function QuadroFinanceiro() {
     if (qd.length >= 12 && qd.startsWith('55')) qd = qd.slice(2)
     return (qd.length >= 3 && r.cpf.includes(qd)) || (qd.length >= 4 && r.tel.includes(qd))
   }, [Q])
-  const L = useMemo(() => linhas.filter(r => inP(r) && (!FEmp || empresaDe(r.t) === FEmp) && (!FE || r.t === FE) && (!FV || r.sid === FV)
-      && (!FS || passaStatus(r, FS)) && (!FF || r.f === FF) && casaBusca(r))
-    .sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : String(a.n).localeCompare(String(b.n)))), [linhas, inP, FEmp, FE, FV, FS, FF, casaBusca])
+  const passa = useCallback((r) => inP(r) && (!FEmp || empresaDe(r.t) === FEmp) && (!FE || r.t === FE) && (!FV || r.sid === FV)
+      && (!FF || r.f === FF) && casaBusca(r), [inP, FEmp, FE, FV, FF, casaBusca])
+  // no Deferido a semana mais nova vem primeiro (e o que subiu agora que interessa)
+  const L = useMemo(() => fonte.filter(r => passa(r) && (ehDef || !FS || passaStatus(r, FS)))
+    .sort((a, b) => (a.d !== b.d ? ((a.d < b.d ? -1 : 1) * (ehDef ? -1 : 1)) : String(a.n).localeCompare(String(b.n)))), [fonte, passa, FS, ehDef])
+  // deferidos que JA tem data de recebimento (estao no Financeiro): so entram na contagem da semana
+  const jaFin = useMemo(() => {
+    const m = new Map()
+    if (ehDef) (dados?.linhas || []).forEach((l, i) => {
+      if (!l.data_deferimento) return
+      const r = { ...linhas[i], d: String(l.data_deferimento).slice(0, 10) }
+      if (passa(r)) { const w = segunda(r.d); m.set(w, (m.get(w) || 0) + 1) }
+    })
+    return m
+  }, [ehDef, dados, linhas, passa])
 
   const S = useMemo(() => {
     const a = { fee: 0, rec: 0, emp: 0, darfN: 0 }
@@ -280,12 +318,13 @@ export default function QuadroFinanceiro() {
     setCur({ r, k })
   }
 
-  async function salvarGuias() {
+  // 23/12/2026 (Fabio): darBaixa = botao "Salvar como pago" (igual as outras colunas): marca como pagas as guias com valor
+  async function salvarGuias(darBaixa) {
     if (!cur || salvando || !podeEditar) return
     const { r } = cur
-    const lista = form.g.map(g => ({ id: g.id, valor: Number(String(g.v).replace(',', '.')), data: g.d || null, pago: g.pago }))
+    const lista = form.g.map(g => { const valor = Number(String(g.v).replace(',', '.')); return { id: g.id, valor, data: g.d || null, pago: darBaixa === true && valor > 0 ? true : g.pago } })
     if (lista.some(g => !Number.isFinite(g.valor) || g.valor < 0)) { avisar('Valor inválido'); return }
-    const ex = form.ex || {}
+    const ex = darBaixa === true && form.ex?.on ? { ...form.ex, pago: true } : (form.ex || {})
     const exV = ex.on ? Number(String(ex.v).replace(',', '.')) : 0
     if (ex.on && (!Number.isFinite(exV) || exV <= 0)) { avisar('Valor da guia extra inválido'); return }
     if (!form.u) { avisar('Escolha o usuário que está alterando'); return }
@@ -304,7 +343,7 @@ export default function QuadroFinanceiro() {
     setSalvando(false)
     setDados(d => d && ({ ...d, linhas: d.linhas.map(l => (l.id !== r.id ? l : { ...l, guias: data.guias || l.guias, ...(itens ? { itens } : {}) })) }))
     setCur(null)
-    avisar(data.alteradas || mudouExtra ? 'DARF atualizada · totais atualizados' : 'Nada mudou')
+    avisar(data.alteradas || mudouExtra ? (darBaixa === true ? 'DARF paga · totais atualizados' : 'DARF atualizada · totais atualizados') : 'Nada mudou')
   }
 
   async function salvar(pago) {
@@ -330,6 +369,7 @@ export default function QuadroFinanceiro() {
 
   function cell(r, k) {
     const x = k === 'fee' ? { v: r.fee, pg: r.pg } : r.it[k]
+    if (ehDef) return <td key={k} className={x.v && x.pg ? 'ok' : 'neu'} style={x.v ? undefined : { color: 'var(--mut)' }}>{x.v ? brl(x.v) : '—'}{x.v && x.pg ? <small>pago {br(x.pg.d)}</small> : null}</td>
     // 18/12/2026 (Fabio): valor zero tambem abre o pop-up (da para corrigir quem foi zerado por engano).
     // So a DARF da RT continua fechada: e obrigacao da RT.
     if (k === 'darf' && r.semDarf && !x.v) return <td key={k} className="neu" style={{ color: 'var(--mut)' }}>—</td>
@@ -358,11 +398,62 @@ export default function QuadroFinanceiro() {
     ['📈 Lucro (previsto)', S.emp, 'e', `margem ${pct(S.emp, S.fee)}% do honorário`, '#1e40af', null],
   ]
 
+  const KD = [
+    ['📋 Deferidos sem data', L.length, '', 'aguardando a data de recebimento', '#6b7280', 'n'],
+    ['💼 Honorário previsto', S.fee, '', 'quando receberem', '#2563eb'],
+    ['💸 Equipe prevista', KEYS.reduce((a, k) => a + (k === 'darf' ? 0 : S[k]), 0), '', 'comissões pelas regras de hoje', '#7c3aed'],
+    ['📈 Lucro (previsto)', S.emp, 'e', `margem ${pct(S.emp, S.fee)}% do honorário`, '#1e40af'],
+  ]
+
+  // 23/12/2026 (Fabio): somatorio da data na linha cinza (pago / em aberto por coluna; DARF nao; lucro = soma da coluna)
+  function somaGrupo(g) {
+    const fee = { p: 0, a: 0 }, it = {}
+    KEYS.forEach(k => { it[k] = { p: 0, a: 0 } })
+    g.forEach(r => {
+      if (r.pg) fee.p += r.fee; else fee.a += r.fee
+      KEYS.forEach(k => { const p = pagoV(r.it[k]); it[k].p += p; it[k].a += r.it[k].v - p })
+    })
+    return { fee, it, lucro: g.reduce((a, r) => a + (ehDef ? emp(r) : empR(r)), 0) }
+  }
+  const celSoma = (x, k) => (
+    <td key={k} className="sm">{ehDef ? <b>{x.p + x.a ? brl(x.p + x.a) : '—'}</b>
+      : !x.p && !x.a ? '—' : <><b className="g">Pago: {brl(x.p)}</b><b className={x.a ? 'r' : undefined}>Em aberto: {brl(x.a)}</b></>}</td>
+  )
+  const linhaGrupo = (ch, titulo, sub, g) => {
+    const s = somaGrupo(g)
+    return (
+      <tr key={'g' + ch} className="gh">
+        <td colSpan={3} className="gt">📅 {titulo}{sub ? <small>{sub}</small> : null}</td>
+        {celSoma(s.fee, 'fee')}{KEYS.map(k => (k === 'darf' ? <td key={k} className="sm" /> : celSoma(s.it[k], k)))}
+        <td className="sm"><b className="e">{brl(s.lucro)}</b></td>
+      </tr>
+    )
+  }
+
+  const darfAberta = !!(cur && cur.k === 'darf' && form.g && (form.g.some(g => !g.pago && Number(String(g.v).replace(',', '.')) > 0) || (form.ex?.on && !form.ex.pago)))
+
   let corpo = []
-  L.forEach((r, j) => {
+  const semanas = ehDef ? [...new Set([...L.map(r => segunda(r.d)), ...jaFin.keys()])].sort().reverse() : []
+  if (ehDef) semanas.forEach(w => {
+    const g = L.filter(r => segunda(r.d) === w)
+    const ja = jaFin.get(w) || 0
+    const tot = g.length + ja
+    corpo.push(linhaGrupo(w, `${nomeSemana(w)} · ${tot} ${tot === 1 ? 'deferido' : 'deferidos'}`,
+      `${br(w)} a ${br(somaDias(w, 6))} · ${g.length} sem data de recebimento · ${ja} já no Financeiro`, g))
+    g.forEach(r => corpo.push(
+      <tr key={r.id}>
+        <td className="nm neu" title={r.n}><b>{r.n}</b><small>{r.tn} · deferido {br(r.d)}</small></td>
+        <td className="neu"><span className={`fp ${r.f === 'A DEFINIR' ? 'INDEF' : r.f}`}>{r.f}</span></td>
+        <td className="neu">{r.s}</td>
+        {cell(r, 'fee')}{KEYS.map(k => cell(r, k))}
+        <td className="emp">{brl(emp(r))}</td>
+      </tr>,
+    ))
+  })
+  if (!ehDef) L.forEach((r, j) => {
     if (j === 0 || L[j - 1].d !== r.d) {
-      const n = L.filter(x => x.d === r.d).length
-      corpo.push(<tr key={'g' + r.d} className="gh"><td colSpan={11}>📅 Pagamento em {brAno(r.d)} · {n} {n === 1 ? 'cliente' : 'clientes'}</td></tr>)
+      const g = L.filter(x => x.d === r.d)
+      corpo.push(linhaGrupo(r.d, `Pagamento em ${brAno(r.d)} · ${g.length} ${g.length === 1 ? 'cliente' : 'clientes'}`, '', g))
     }
     const e = empR(r)
     corpo.push(
@@ -384,9 +475,18 @@ export default function QuadroFinanceiro() {
   return (
     <div className="qf" ref={flashRef}>
       <style>{CSS}</style>
-      <h1>💰 Quadro Financeiro · Mãe Retroativo</h1>
-      <div className="sub">{rotPer} · {FEmp ? EMPRESAS.find(x => x[0] === FEmp)[1] : 'KR + RT CRÉDITOS'} · {nomeVend ? 'Vendedor ' + nomeVend : nomeTime || 'Todas as equipes e vendedores'}
-        {FS ? ' · ' + STATUS.find(x => x[0] === FS)?.[1] : ''}{FF ? ' · ' + FF : ''}{Q.trim() ? ` · busca "${Q.trim()}"` : ''}</div>
+      <div className="topo"><div>
+      <h1>💰 {ehDef ? 'Quadro de Deferido' : 'Quadro Financeiro'} · Mãe Retroativo</h1>
+      <div className="sub">{ehDef ? 'Data do deferimento: ' : ''}{rotPer} · {FEmp ? EMPRESAS.find(x => x[0] === FEmp)[1] : 'KR + RT CRÉDITOS'} · {nomeVend ? 'Vendedor ' + nomeVend : nomeTime || 'Todas as equipes e vendedores'}
+        {FS && !ehDef ? ' · ' + STATUS.find(x => x[0] === FS)?.[1] : ''}{FF ? ' · ' + FF : ''}{Q.trim() ? ` · busca "${Q.trim()}"` : ''}</div>
+      </div>
+        <div className="modo" role="radiogroup" aria-label="Qual quadro mostrar">
+          {[['fin', 'Quadro Financeiro'], ['def', 'Quadro de Deferido']].map(([k, t]) => (
+            <label key={k}><input type="radio" name="qf-modo" checked={modo === k}
+              onChange={() => { setModo(k); setP(k === 'def' ? 'all' : 'mes'); setFE(''); setFV(''); setFF('') }} />{t}</label>
+          ))}
+        </div>
+      </div>
       <div className="bar">
         {[['dia', 'Hoje'], ['sem', 'Semana'], ['mes', 'Mês'], ['all', 'Todo período'], ['per', 'Entre datas']].map(([k, t]) => (
           <button key={k} className={`pill${P === k ? ' on' : ''}`} onClick={() => setP(k)}>{t}</button>
@@ -409,13 +509,13 @@ export default function QuadroFinanceiro() {
           <option value="">Vendedor: Todos</option>
           {vendedores.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
         </select>
-        <select value={FS} onChange={e => setFS(e.target.value)}>
+        {!ehDef && <select value={FS} onChange={e => setFS(e.target.value)}>
           <option value="">Status: Todos</option>
           {STATUS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
-        </select>
+        </select>}
         <select value={FF} onChange={e => setFF(e.target.value)}>
           <option value="">Forma pgto: Todas</option>
-          <option value="PREVSEMPRE">PREVSEMPRE</option><option value="MANUAL">MANUAL</option>
+          <option value="PREVSEMPRE">PREVSEMPRE</option><option value="MANUAL">MANUAL</option>{ehDef && <option value="A DEFINIR">A DEFINIR</option>}
         </select>
         <input className="busca" value={Q} onChange={e => setQ(e.target.value)} placeholder="Buscar nome, CPF ou telefone" />
       </div>
@@ -433,34 +533,36 @@ export default function QuadroFinanceiro() {
               : corpo.length ? corpo : <tr><td colSpan={11} style={{ textAlign: 'center', padding: 30 }}>Nenhum registro neste filtro</td></tr>}
           </tbody>
           <tfoot>
-            <tr className="b">
+            <tr className={ehDef ? undefined : 'b'}>
               <td>TOTAL ({L.length})</td><td></td><td></td><td data-fl="1">{brl(S.fee)}</td>
               {KEYS.map(k => <td key={k} data-fl="1">{brl(S[k])}</td>)}
               <td data-fl="1" style={{ color: 'var(--empt)' }}>{brl(S.emp)}</td>
             </tr>
-            <tr>
+            {!ehDef && <tr>
               <td>PAGO / RECEBIDO<small>Lucro = sobra em caixa</small></td><td></td><td></td>
               <td data-fl="1" style={{ color: 'var(--okt)' }}>{brl(S.rec)}</td>
               {KEYS.map(k => <td key={k} data-fl="1" style={{ color: 'var(--okt)' }}>{brl(S[k + 'p'])}</td>)}
               <td data-fl="1" style={{ color: 'var(--empt)' }}>{brl(sobra)}</td>
-            </tr>
+            </tr>}
           </tfoot>
         </table></div>
-        <div className="leg">
+        {ehDef ? <div className="leg">Deferidos que ainda não têm data de recebimento. Quando a data entra no Acompanhamento, o cliente passa sozinho para o Quadro Financeiro. Valores previstos pelas regras de hoje · só leitura.</div> : <div className="leg">
           <i style={{ background: 'var(--ok)' }} />Pago<i style={{ background: 'var(--no)' }} />Atrasado / não pago<i style={{ background: '#fff', border: '1px solid var(--bd)' }} />A pagar (no prazo)<i style={{ background: 'var(--emp)' }} />
           Lucro (azul, só leitura: ⏳ aguardando cliente · ✔ tudo liquidado)· cliente pago vem do Acompanhamento · Maithe fica verde sozinha quando o cliente paga · clique em qualquer célula para editar · DARF começa vazia: clique para lançar
-        </div>
+        </div>}
       </div>
 
       <div className="kp">
-        {K.map(k => (
+        {ehDef ? KD.map(k => (
+          <div key={k[0]} className={`k ${k[2]}`} style={{ '--kc': k[4] }}><b>{k[0]}</b><span data-fl="1">{k[5] === 'n' ? k[1] : brl(k[1])}</span><i>{k[3]}</i></div>
+        )) : K.map(k => (
           <div key={k[0]} className={`k ${k[2]}`} style={{ '--kc': k[4] }}>
             <b>{k[0]}</b><span data-fl="1">{brl(k[1])}</span><i>{k[3]}</i>
             {k[5] != null && <div className="br"><div style={{ width: `${k[5]}%` }} /></div>}
           </div>
         ))}
       </div>
-      <div className="pp">
+      {!ehDef && <div className="pp">
         {KEYS.filter(k => k !== 'darf').map(k => (
           <div key={k} className="pc">
             <div className="t"><b>{LBL[k]}</b><em>{S[k] ? `${pct(S[k + 'p'], S[k])}% pago` : 'sem valor'}</em></div>
@@ -469,9 +571,9 @@ export default function QuadroFinanceiro() {
             <div className="ln"><span>a pagar</span><b className="r" data-fl="1">{brl(S[k] - S[k + 'p'])}</b></div>
           </div>
         ))}
-      </div>
+      </div>}
 
-      <GraficoEvolucao linhas={linhas} times={times} hoje={hoje} />
+      {!ehDef && <GraficoEvolucao linhas={linhas} times={times} hoje={hoje} />}
 
       {cur && cur.k === 'darf' && cur.r.guias && form.g && (
         <div className="mod" onClick={e => { if (e.target === e.currentTarget) setCur(null) }}>
@@ -480,7 +582,7 @@ export default function QuadroFinanceiro() {
             <p>Complementação de guia paga pela KR · vem do Protocolo. Mudar o valor aqui atualiza o Protocolo e o Acompanhamento.</p>
             {form.g.map((g, i) => (
               <div key={g.id} style={{ borderTop: i ? '1px solid var(--bd)' : 'none', paddingTop: i ? 8 : 0, marginTop: i ? 8 : 0 }}>
-                <label>Guia {form.g.length > 1 ? i + 1 : ''} (Protocolo)</label>
+                <label>Guia {form.g.length > 1 ? i + 1 : ''} (Protocolo){!Number(String(g.v).replace(',', '.')) && <span style={{ color: 'var(--mut)', fontWeight: 500 }}> · zerada, não conta</span>}</label>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <select value={g.pago ? 'pago' : 'vai'} disabled={!podeEditar} title="Situação da guia" style={{ flex: '0 0 108px', minWidth: 0 }}
                     onChange={e => setForm(f => ({ ...f, g: f.g.map((y, j) => (j === i ? { ...y, pago: e.target.value === 'pago' } : y)) }))}>
@@ -516,7 +618,8 @@ export default function QuadroFinanceiro() {
             </select>
             <p style={{ margin: '10px 0 0' }}>Valor, data e "pago / vai pagar" das guias voltam para a pendência de complementação no Protocolo.{!podeEditar && <><br /><b>Só visualização.</b></>}</p>
             <div className="ac">
-              {podeEditar && <button className="btn p" disabled={salvando} onClick={salvarGuias}>{salvando ? 'Salvando…' : 'Salvar'}</button>}
+              {podeEditar && darfAberta && <button className="btn p" disabled={salvando} onClick={() => salvarGuias(true)}>{salvando ? 'Salvando…' : 'Salvar como pago'}</button>}
+              {podeEditar && <button className={`btn${darfAberta ? '' : ' p'}`} disabled={salvando} onClick={() => salvarGuias(false)}>{darfAberta ? 'Só salvar' : salvando ? 'Salvando…' : 'Salvar'}</button>}
               <button className="btn" onClick={() => setCur(null)}>{podeEditar ? 'Cancelar' : 'Fechar'}</button>
             </div>
           </div>
