@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/AuthContext'
 import { cores, sombras } from '../lib/tema'
 import {
-  ETAPAS, etapaInfo, FichaProtocolo, ModalAcao, ACOES, ACOES_POR_ETAPA, Chip, hexA,
+  ETAPAS, etapaInfo, FichaProtocolo, ModalAcao, podeErrado, ACOES, ACOES_POR_ETAPA, Chip, hexA,
   estiloBotao as btn, estiloCard as card, fmtCpf, fmtData, fmtDataHora, diasDesde, diaBR, hojeISO,
   iniciais, useIsMobile, useToast, abrirArquivo, soDig,
   perguntarIA, catPend, rotResolucao, RESOLUCOES_NEGATIVAS, Markdown, copiarTexto, MOTIVOS_EXIG, rotMotivoExig,
@@ -881,6 +881,7 @@ export default function Protocolo() {
         linha: (it, i) => linha({ ...it, id: it.id }, i, { alerta: RESOLUCOES_NEGATIVAS.includes(it.resolucao), onAbrir: () => abrir(it.cpf, it.caso_id),
           sub: <>{fmtCpf(it.cpf)} · {it.vendedora_nome || '—'} · faltava: {String(it.descricao || '').slice(0, 80)}{String(it.descricao || '').length > 80 ? '…' : ''} · <b style={{ color: RESOLUCOES_NEGATIVAS.includes(it.resolucao) ? cores.perigo : cores.ok }}>{rotResolucao(it.categoria, it.resolucao)}</b> · {fmtDataHora(it.resolvida_em)}</>,
           acoes: [fichaBtn(it.cpf, it.caso_id), <button key="d" onClick={() => setAba('refazer')} style={{ ...btn(cores.roxo, false), padding: '6px 10px', fontSize: 12 }}>✦ Ver defesa</button>,
+            podeErrado(it, it.etapa) && <button key="e" onClick={() => abrirAcao({ id: it.caso_id, nome: it.nome, cpf: it.cpf }, 'ainda_errado', { mesma_pendencia: String(it.id) })} style={{ ...btn(cores.perigo, false), padding: '6px 10px', fontSize: 12 }}>❌ Ainda está errado</button>,
             <button key="r" onClick={() => marcarRefeito(it)} style={{ ...btn(cores.ok), padding: '6px 10px', fontSize: 12 }}>✔ Refeito</button>] }) },
       { k: 'indef', icone: '⛔', tit: 'Indeferidos sem motivo', cor: '#b91c1c', itens: indef, extra: 'coloque o motivo — é ele que mostra o que não protocolar',
         linha: (c, i) => linha(c, i, { onAbrir: () => abrir(c.cpf, c.id),
@@ -1262,6 +1263,7 @@ O que o acompanhamento fez: ${rotResolucao(it.categoria, it.resolucao)}${it.reso
               <span style={{ fontSize: 12.5, color: cores.suave }}>{fmtCpf(it.cpf)} · {it.vendedora_nome || '—'}</span>
               <span style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button onClick={() => abrir(it.cpf, it.caso_id)} style={btn('#475569', false)}>Abrir ficha</button>
+                {podeErrado(it, it.etapa) && <button onClick={() => abrirAcao({ id: it.caso_id, nome: it.nome, cpf: it.cpf }, 'ainda_errado', { mesma_pendencia: String(it.id) })} style={btn(cores.perigo, false)}>❌ Ainda está errado</button>}
                 <button onClick={() => marcarRefeito(it)} style={btn(cores.ok)}>{it.sinalizada ? '✔ Conferi e refiz' : '✔ Refeito'}</button>
               </span>
             </div>
