@@ -1551,6 +1551,14 @@ export default function RevisaoIARetroativo({ setPage }) {
               </div>
             )}
 
+            {/* 23/12/2026 (Bruno) — lead SEM FILHO: o Gerid aprovou pela empresa, mas o Detetive nao achou o filho.
+                Aparece so quando nao existe NENHUMA data de filho no lead. So aviso, nao trava nada. */}
+            {!direitos && vinc?.empresa && !vinc.filhoDn && !l.data_nascimento_filho && !['fechou', 'outro'].includes(l._aba) && (
+              <div style={{ marginTop: 9, padding: '9px 12px', borderRadius: 10, background: `${cores.alerta}0d`, border: `1px solid ${cores.alerta}33`, fontSize: 13, fontWeight: 600, color: cores.texto, lineHeight: 1.5 }}>
+                👶 Filho não encontrado: pergunte a data de nascimento.
+              </div>
+            )}
+
             {/* ===== DOIS OU MAIS filhos (23/10): um bloco por direito ===== */}
             {direitos && direitos.map((v, i) => (
               <div key={v.filhoDn || i} style={{ ...s.bloco, borderLeft: `3px solid ${v.faixa === '24' ? cores.alerta : cores.ok}` }}>
