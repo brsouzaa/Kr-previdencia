@@ -114,6 +114,11 @@ export const CATEGORIAS_PEND = {
     ],
   },
 }
+// 23/12/2026 (Bruno): quando aparece o "Ainda está errado" — documento entregue, caso ainda antes do protocolo.
+// Complementacao de guia fica de fora: o valor pago alimenta a DARF do Quadro Financeiro.
+export const podeErrado = (p, etapa) => p.tipo === 'documento' && p.categoria !== 'complementacao_guia'
+  && ['aguardando_protocolo', 'pendencia_docs'].includes(etapa) && !['duplicada', 'cancelado'].includes(p.resolvida_origem)
+  && (['enviou', 'desistiu'].includes(p.resolucao) || (p.status === 'resolvida' && !p.resolucao))
 export const catPend = (k) => CATEGORIAS_PEND[k] || CATEGORIAS_PEND.outro
 export const rotResolucao = (cat, v) => (catPend(cat).opcoes.find(o => o.v === v) || Object.values(CATEGORIAS_PEND).flatMap(c => c.opcoes).find(o => o.v === v) || { rot: v }).rot
 export const RESOLUCOES_NEGATIVAS = ['nao_paga', 'nao_desiste', 'nao_tem', 'nao_consegue']
@@ -332,6 +337,13 @@ export const ACOES = {
       { k: 'prazo', l: 'Prazo para resolver (opcional)', tipo: 'date' },
     ],
   },
+  // 23/12/2026 (Bruno): o documento que mandaram veio errado -> continua na MESMA pendencia (uma linha por problema),
+  // em vez de abrir outra. Vai pela acao falta_documento com mesma_pendencia (o banco conta a tentativa).
+  ainda_errado: {
+    titulo: 'Ainda está errado', icone: '❌', cor: '#dc2626', rpc: 'falta_documento',
+    nota: 'A mesma pendência volta para o time de Acompanhamento e o caso sai da fila até chegar o arquivo certo.',
+    campos: [{ k: 'texto', l: 'O que está errado?', obrig: true, tipo: 'textarea', ph: 'Ex.: a assinatura do gov.br veio corrompida de novo' }],
+  },
   exigencia: {
     titulo: 'Exigência do INSS', icone: '⚠️', cor: '#ea580c',
     anexo: 'Imagem da resposta do INSS', anexoObrig: true,
@@ -520,7 +532,7 @@ export function ModalAcao({ caso, acao, inicial, onClose, onFeito, bloqueio = nu
       Object.entries(v).forEach(([k, val]) => { if (!k.startsWith('_') && val !== '' && val != null) p[k] = val })
       if (cfg.mapear) Object.assign(p, cfg.mapear(p))
       if (arquivo) p.anexo = await enviarArquivo(arquivo, caso.cpf)
-      const { data, error } = await supabase.rpc('protocolo_acao', { p_caso: caso.id, p_acao: acao, p })
+      const { data, error } = await supabase.rpc('protocolo_acao', { p_caso: caso.id, p_acao: cfg.rpc || acao, p })
       if (error) throw new Error(error.message)
       if (!data?.ok) throw new Error(data?.erro || 'não salvou')
       onFeito && onFeito(data)
@@ -959,6 +971,7 @@ function FichaProtocoloCaso({ cpf, casoId, onTrocarCaso, modo = 'gaveta', onFech
   const [dados, setDados] = useState(null)
   const [erro, setErro] = useState('')
   const [modal, setModal] = useState(null)
+  const [errada, setErrada] = useState(null)   // 23/12: pendencia que voltou errada
   const [toast, mostrar] = useToast()
   const [parecer, setParecer] = useState(null)
   const [gerando, setGerando] = useState(false)
@@ -1522,7 +1535,8 @@ function FichaProtocoloCaso({ cpf, casoId, onTrocarCaso, modo = 'gaveta', onFech
                 <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
                   {p.status === 'aberta' && <button onClick={() => acaoPendencia(p.id, 'avisado')} style={{ ...btn(cores.azul, false), fontSize: 12, padding: '5px 10px' }}>📣 Responsável avisado</button>}
                   {p.status !== 'resolvida' && <button onClick={() => acaoPendencia(p.id, 'resolvida')} style={{ ...btn(cores.ok), fontSize: 12, padding: '5px 10px' }}>✔ Resolvido</button>}
-                  {p.status === 'resolvida' && <button onClick={() => acaoPendencia(p.id, 'reabrir')} style={{ ...btn('#475569', false), fontSize: 12, padding: '5px 10px' }}>Reabrir</button>}
+                  {podeErrado(p, caso.etapa) && <button onClick={() => setErrada(p)} style={{ ...btn(cores.perigo, false), fontSize: 12, padding: '5px 10px' }}>❌ Ainda está errado</button>}
+                  {p.status === 'resolvida' && !podeErrado(p, caso.etapa) && <button onClick={() => acaoPendencia(p.id, 'reabrir')} style={{ ...btn('#475569', false), fontSize: 12, padding: '5px 10px' }}>Reabrir</button>}
                   {podeCorrigirCat && p.status !== 'resolvida' && <button onClick={() => setCatMenu(p)} style={{ ...btn('#7c3aed', false), fontSize: 12, padding: '5px 10px' }}>✏️ Corrigir categoria</button>}
                 </div>
               </div>
@@ -1700,6 +1714,10 @@ function FichaProtocoloCaso({ cpf, casoId, onTrocarCaso, modo = 'gaveta', onFech
           {blocoTempo}
         </div>
       </div>
+      {errada && (
+        <ModalAcao caso={caso} acao="ainda_errado" inicial={{ mesma_pendencia: String(errada.id) }} onClose={() => setErrada(null)}
+          onFeito={() => { setErrada(null); mostrar('Devolvido para o Acompanhamento'); carregar(); onMudou && onMudou() }} />
+      )}
       {modal && (
         <ModalAcao caso={caso} acao={modal} onClose={() => setModal(null)}
           onFeito={() => { setModal(null); mostrar('Salvo'); carregar(); onMudou && onMudou() }} />
@@ -1729,6 +1747,10 @@ function FichaProtocoloCaso({ cpf, casoId, onTrocarCaso, modo = 'gaveta', onFech
           {blocoTempo}
         </div>
       </div>
+      {errada && (
+        <ModalAcao caso={caso} acao="ainda_errado" inicial={{ mesma_pendencia: String(errada.id) }} onClose={() => setErrada(null)}
+          onFeito={() => { setErrada(null); mostrar('Devolvido para o Acompanhamento'); carregar(); onMudou && onMudou() }} />
+      )}
       {modal && (
         <ModalAcao caso={caso} acao={modal} onClose={() => setModal(null)}
           onFeito={() => { setModal(null); mostrar('Salvo'); carregar(); onMudou && onMudou() }}
