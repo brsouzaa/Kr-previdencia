@@ -16,6 +16,9 @@ import { useAuth } from '../lib/AuthContext'
 // 23/12/2026 (Bruno/Fabio): 1) somatorio (pago / em aberto) na linha cinza de cada data; 2) Karol so nos MANUAIS do
 // call center (regra karol.so_manual); 3) DARF: guia zerada nao segura a baixa + botao "Salvar como pago";
 // 4) Quadro de Deferido: deferidos que ainda nao tem data de recebimento, por semana do deferimento (so leitura).
+// 23/12/2026 (Bruno, tarde): 1) Karol recebe nos MANUAIS e nos PREVSEMPRE do call center quando o pagamento do cliente e
+// de 05/01/2027 em diante (regra karol.todos_desde); 2) pop-up no canto quando um inadimplente paga o honorario atrasado
+// (o banco cria a notificacao na baixa) e historico de quem pagou atrasado (todos, inclusive os antigos); 3) opcao "Todos" no grafico (previsto e pago juntos).
 
 const KEYS = ['com', 'fabio', 'bruno', 'maithe', 'karol', 'darf']
 const LBL = { fee: 'Honorário', com: 'Comissão vendedor', fabio: 'Fabio', bruno: 'Bruno', maithe: 'Maithe', karol: 'Karol', darf: 'DARF', emp: 'Lucro' }
@@ -40,7 +43,7 @@ const CSS = `
 .qf th:nth-child(-n+3),.qf td:nth-child(-n+3){text-align:left}
 .qf tr.gh td{background:var(--hd);font-weight:700;font-size:12px;height:30px;color:var(--mut)}
 .qf tr.gh td.sm{text-align:right;font-size:10px;font-weight:600;line-height:1.35;padding:4px 8px;font-variant-numeric:tabular-nums}
-.qf tr.gh td.sm b{display:block;font-weight:700}.qf tr.gh td.sm .g{color:var(--okt)}.qf tr.gh td.sm .r{color:var(--not)}.qf tr.gh td.sm .e{color:var(--empt);font-size:11px}
+.qf tr.gh td.sm b{display:block;font-weight:700}.qf tr.gh td.sm .g{color:var(--okt)}.qf tr.gh td.sm .r{color:var(--not)}.qf tr.gh td.sm .e2{color:var(--empt)}.qf tr.gh td.sm .e{color:var(--empt);font-size:11px}
 .qf tr.gh td.gt{white-space:normal;line-height:1.3;padding:5px 10px}.qf tr.gh td.gt small{display:block;font-size:11px;font-weight:600;opacity:1;line-height:1.35;color:#374151}
 .qf .topo{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
 .qf .modo{display:flex;flex-direction:column;gap:4px;border:1px solid var(--bd);border-radius:12px;padding:8px 14px;background:var(--card);margin-bottom:10px}
@@ -80,6 +83,19 @@ const CSS = `
 .qf .btn.p{background:#16a34a;color:#fff;border-color:#16a34a}.qf .btn.d{color:var(--not)}
 .qf .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:#111827;color:#fff;padding:10px 16px;border-radius:12px;font-size:13px;transition:.3s;pointer-events:none;z-index:2100}
 .qf .leg{font-size:12px;color:var(--mut);margin-top:8px}.qf .leg i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin:0 4px 0 10px}
+.qf .lk{border:0;background:none;color:var(--empt);font:inherit;font-size:12px;font-weight:700;cursor:pointer;padding:4px 0;text-decoration:underline;text-underline-offset:2px}
+.qf .pop{position:fixed;right:18px;bottom:calc(76px + env(safe-area-inset-bottom,0px));width:330px;max-width:calc(100vw - 36px);max-height:min(72vh,560px);display:flex;flex-direction:column;background:var(--card);border:1px solid #86efac;border-radius:14px;box-shadow:0 14px 34px rgba(0,0,0,.22);z-index:260;overflow:hidden}
+.qf .pt{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#f0fdf4;color:var(--okt);padding:10px 8px 10px 14px;font-size:14px;border-bottom:1px solid #bbf7d0}
+.qf .pt .x{border:0;background:none;font-size:22px;line-height:1;color:var(--mut);cursor:pointer;padding:4px 8px}
+.qf .pl{overflow:auto;padding:0 14px}.qf .avc{padding:12px 0}.qf .avc+.avc{border-top:1px solid var(--bd)}.qf .avn{display:block;font-size:14px;margin-bottom:6px}
+.qf .avc dl{margin:0;font-size:12px}.qf .avc dl>div{display:flex;justify-content:space-between;gap:10px;padding:2px 0}.qf .avc dt{color:var(--mut)}.qf .avc dd{margin:0;text-align:right;font-weight:600}
+.qf .avc .dst dd{color:var(--okt)}.qf .avc .dst dt{color:var(--tx)}.qf .avb{display:flex;gap:14px;margin-top:6px}
+.qf .pf{display:flex;justify-content:space-between;gap:10px;padding:8px 14px;border-top:1px solid var(--bd);background:var(--hd)}
+.qf .popm{position:fixed;right:18px;bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:260;border:1px solid #86efac;background:#f0fdf4;color:var(--okt);font:inherit;font-size:13px;font-weight:700;border-radius:999px;padding:10px 16px;box-shadow:0 8px 20px rgba(0,0,0,.16);cursor:pointer}
+.qf .hb{margin-left:auto}.qf .box.hist{max-width:1180px;max-height:88vh;display:flex;flex-direction:column}.qf .htb{overflow:auto;margin-top:12px;border:1px solid var(--bd);border-radius:12px}
+.qf .hist table{width:100%;min-width:900px;border-collapse:collapse;font-size:13px}.qf .hist th,.qf .hist td{text-align:left;padding:8px 10px;white-space:nowrap;border-bottom:1px solid var(--bd)}.qf .hist td{background:var(--card)}
+.qf .hist td:first-child{white-space:normal;min-width:190px}.qf .hist td small{display:block;color:var(--mut);font-size:11px}.qf .hist tbody tr{cursor:pointer}.qf .hist tbody tr:hover td{background:var(--hd)}
+.qf .hist .r{color:var(--not)}
 .qf .gr{margin-top:12px}.qf .gr h2{font-size:16px;margin:0}.qf .gr .sub{margin:2px 0 10px}
 .qf .chip{border:1px solid var(--bd);background:var(--card);color:var(--mut);border-radius:999px;padding:5px 11px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
 .qf .chip.on{color:var(--tx);border-color:#cbd5e1;background:#f8fafc}.qf .chip .dot{width:9px;height:9px;border-radius:999px}
@@ -121,8 +137,13 @@ function valorPadrao(k, l, R) {
   if (k === 'fabio') return zero(R.fabio?.zero_times) ? 0 : Number(R.fabio?.valor) || 0
   if (k === 'bruno') return zero(R.bruno?.zero_times) ? 0 : Number(R.bruno?.valor) || 0
   if (k === 'maithe') return (R.maithe?.so_prevsempre && !prev) ? 0 : Number(R.maithe?.valor) || 0
-  // 23/12/2026 (Fabio): Karol recebe so nos MANUAIS do call center; PrevSempre e da Maithe
-  if (k === 'karol') return (R.karol?.so_times || []).includes(t) && !(R.karol?.so_manual && prev) ? Number(R.karol?.valor) || 0 : 0
+  // 23/12/2026 (Bruno): Karol recebe em TODOS do call center (manual e PrevSempre) com pagamento de karol.todos_desde em
+  // diante. Antes dessa data vale so_manual. Sem data ainda (Quadro de Deferido) = vai cair depois dela.
+  if (k === 'karol') {
+    const desde = R.karol?.todos_desde
+    const todos = !!desde && (l.aguardaData || String(l.data_pagamento || '').slice(0, 10) >= desde)
+    return (R.karol?.so_times || []).includes(t) && !(R.karol?.so_manual && prev && !todos) ? Number(R.karol?.valor) || 0 : 0
+  }
   return 0 // darf: comeca vazio
 }
 
@@ -178,8 +199,8 @@ function montar(l, R, hoje) {
 // 23/12/2026: linha do Quadro de Deferido — a data que manda e a do deferimento; nada vence (linha branca)
 function montarDef(l, R, hoje) {
   const semForma = !l.prevsempre && l.etapa === 'deferido'   // ainda nao passou pelo passo do PrevSempre
-  const r = montar({ ...l, data_pagamento: l.data_deferimento }, R, hoje)
-  if (semForma) { r.f = 'A DEFINIR'; r.it.maithe = { v: 0, pg: null }; r.it.karol = { v: 0, pg: null } }
+  const r = montar({ ...l, data_pagamento: l.data_deferimento, aguardaData: true }, R, hoje)
+  if (semForma) { r.f = 'A DEFINIR'; r.it.maithe = { v: 0, pg: null }; if (!R.karol?.todos_desde) r.it.karol = { v: 0, pg: null } }
   r.noPrazo = true
   return r
 }
@@ -187,6 +208,13 @@ const custoPrev = (r) => KEYS.reduce((a, k) => a + r.it[k].v, 0)
 const emp = (r) => r.fee - custoPrev(r)
 const pagoV = (x) => (x.vp != null ? x.vp : x.pg ? x.v : 0)   // 18/12: DARF pode estar paga em parte (guia a guia)
 const empR = (r) => (r.pg ? r.fee : 0) - KEYS.reduce((a, k) => a + pagoV(r.it[k]), 0)
+
+const fmtCpf = (c) => String(c || '').replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4')
+const fmtTel = (t) => String(t || '').replace(/^55(\d{10,11})$/, '$1').replace(/^(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3') || '—'
+
+// 23/12/2026 (Bruno): o que falta pagar de comissao tem 3 situacoes — a = em aberto (cliente ja pagou, falta pagar o
+// colaborador), f = previsto (o honorario ainda vai chegar, no prazo), i = inadimplencia (cliente passou da data e nao pagou)
+const sitFalta = (r) => (r.pg ? 'a' : r.noPrazo ? 'f' : 'i')
 
 export default function QuadroFinanceiro() {
   const { profile } = useAuth()
@@ -217,6 +245,24 @@ export default function QuadroFinanceiro() {
   useEffect(() => { carregar() }, [carregar])
   // tempo real: o que mudar no Acompanhamento aparece aqui sozinho
   useEffect(() => { const t = setInterval(() => { if (!document.hidden) carregar() }, RECARGA_MS); return () => clearInterval(t) }, [carregar])
+
+  // 23/12/2026 (Bruno): inadimplente que pagou o honorario atrasado. A notificacao e criada pelo banco na hora da baixa,
+  // uma por pessoa com acesso ao quadro; "visto" e de cada um (o mesmo do sino).
+  const [avisos, setAvisos] = useState([])
+  const [popFechado, setPopFechado] = useState(null)   // aviso mais novo quando fechou o pop-up (abre de novo se chegar outro)
+  const [histAtr, setHistAtr] = useState(null)       // null = fechado | texto da busca
+  const carregarAvisos = useCallback(async () => {
+    if (!profile?.id) return
+    const { data, error } = await supabase.from('notificacoes').select('id, titulo, mensagem, lida, created_at')
+      .eq('destinatario_id', profile.id).eq('tipo', 'honorario_atrasado').order('created_at', { ascending: false }).limit(60)
+    if (!error && Array.isArray(data)) setAvisos(data)
+  }, [profile?.id])
+  useEffect(() => { carregarAvisos(); const t = setInterval(() => { if (!document.hidden) carregarAvisos() }, RECARGA_MS); return () => clearInterval(t) }, [carregarAvisos])
+  async function marcarVisto(ids) {
+    const { error } = await supabase.from('notificacoes').update({ lida: true, lida_em: new Date().toISOString() }).in('id', ids)
+    if (error) { avisar('Não foi possível marcar como visto'); return }
+    setAvisos(a => a.map(n => (ids.includes(n.id) ? { ...n, lida: true } : n)))
+  }
 
   const R = useMemo(() => dados?.regras || {}, [dados])
   const hoje = isoHoje()
@@ -273,8 +319,9 @@ export default function QuadroFinanceiro() {
 
   const S = useMemo(() => {
     const a = { fee: 0, rec: 0, emp: 0, darfN: 0 }
-    KEYS.forEach(k => { a[k] = 0; a[k + 'p'] = 0 })
+    KEYS.forEach(k => { a[k] = 0; a[k + 'p'] = 0; a[k + 'a'] = 0; a[k + 'f'] = 0; a[k + 'i'] = 0 })
     L.forEach(r => {
+      KEYS.forEach(k => { a[k + sitFalta(r)] += r.it[k].v - pagoV(r.it[k]) })
       a.fee += r.fee; if (r.pg) a.rec += r.fee; a.emp += emp(r)
       KEYS.forEach(k => { a[k] += r.it[k].v; a[k + 'p'] += pagoV(r.it[k]) })
       if (r.it.darf.v > 0) a.darfN += 1
@@ -286,6 +333,7 @@ export default function QuadroFinanceiro() {
   // 16/12/2026 (Bruno): equipe e DARF em cards separados (o lucro continua descontando os dois)
   const outEq = out - S.darfp
   const devEq = dev - (S.darf - S.darfp)
+  const eqDe = (x) => KEYS.reduce((a, k) => a + (k === 'darf' ? 0 : S[k + x]), 0)
   // inadimplencia = so quem passou da data e nao pagou; quem esta no prazo e "a receber"
   const atras = L.filter(r => !r.pg && !r.noPrazo)
   const inad = atras.reduce((a, r) => a + r.fee, 0)
@@ -381,6 +429,14 @@ export default function QuadroFinanceiro() {
     )
   }
 
+  const avisosNovos = avisos.filter(n => !n.lida)
+  // historico: sai dos proprios dados do quadro (cliente pagou depois da data), entao pega tambem os de antes do aviso existir
+  const pagosAtraso = linhas.filter(r => r.pg?.d && String(r.pg.d).slice(0, 10) > r.d)
+    .map(r => ({ ...r, atr: Math.round((new Date(String(r.pg.d).slice(0, 10) + 'T12:00:00Z') - new Date(r.d + 'T12:00:00Z')) / 864e5) }))
+    .sort((a, b) => (a.pg.d < b.pg.d ? 1 : a.pg.d > b.pg.d ? -1 : b.atr - a.atr))
+  const hq = semAcento(histAtr || '').trim(), hd = soDig(histAtr || '')
+  const histLista = !hq ? pagosAtraso : pagosAtraso.filter(r => semAcento(`${r.n} ${r.s} ${r.tn}`).includes(hq) || (hd.length >= 3 && (r.cpf.includes(hd) || r.tel.includes(hd))))
+  const verNoQuadro = (q) => { setModo('fin'); setP('all'); setFEmp(''); setFE(''); setFV(''); setFS(''); setFF(''); setQ(q) }
   const rotPer = ({ all: 'Todo o período', dia: `Hoje · ${brAno(hoje)}`, sem: `${brAno(segunda(hoje))} a ${brAno(somaDias(segunda(hoje), 6))}`, mes: `${MESES[Number(hoje.slice(5, 7)) - 1].replace(/^./, c => c.toUpperCase())}/${hoje.slice(0, 4)}`,
     per: PD.de && PD.ate ? `${brAno(PD.de)} a ${brAno(PD.ate)}` : PD.de ? `A partir de ${brAno(PD.de)}` : PD.ate ? `Até ${brAno(PD.ate)}` : 'Período: escolha as datas' })[P]
   const nomeTime = times.find(t => t[0] === FE)?.[1]
@@ -392,7 +448,7 @@ export default function QuadroFinanceiro() {
     ['💼 Total de honorário', S.fee, '', `${L.length} clientes`, '#6b7280', null],
     ['✅ Recebido até agora', S.rec, 'g', `${pct(S.rec, S.fee)}% do honorário`, '#16a34a', pct(S.rec, S.fee)],
     ['⏳ Inadimplência de honorário', inad, 'r', `${atras.length} atrasados · ${brl(aReceber)} a receber no prazo`, '#dc2626', pct(inad, S.fee)],
-    ['💸 Já pago à equipe', outEq, '', `falta pagar ${brl(devEq)}`, '#7c3aed', pct(outEq, outEq + devEq)],
+    ['💸 Já pago à equipe', outEq, '', `em aberto ${brl(eqDe('a'))} · previsto ${brl(eqDe('f'))}${eqDe('i') ? ` · inadimplência ${brl(eqDe('i'))}` : ''}`, '#7c3aed', pct(outEq, outEq + devEq)],
     ['🧾 DARF paga', S.darfp, '', S.darf ? `${S.darfN} cliente${S.darfN === 1 ? '' : 's'} · falta pagar ${brl(S.darf - S.darfp)} · total ${brl(S.darf)}` : 'nenhuma DARF no filtro', '#a16207', S.darf ? pct(S.darfp, S.darf) : null],
     ['🏦 Lucro (caixa)', sobra, 'e', 'recebido − equipe − DARF pagos', '#2563eb', null],
     ['📈 Lucro (previsto)', S.emp, 'e', `margem ${pct(S.emp, S.fee)}% do honorário`, '#1e40af', null],
@@ -405,19 +461,20 @@ export default function QuadroFinanceiro() {
     ['📈 Lucro (previsto)', S.emp, 'e', `margem ${pct(S.emp, S.fee)}% do honorário`, '#1e40af'],
   ]
 
-  // 23/12/2026 (Fabio): somatorio da data na linha cinza (pago / em aberto por coluna; DARF nao; lucro = soma da coluna)
+  // 23/12/2026 (Fabio): somatorio da data na linha cinza (pago / em aberto / previsto / inadimplencia por coluna; DARF nao; lucro = soma da coluna)
   function somaGrupo(g) {
-    const fee = { p: 0, a: 0 }, it = {}
-    KEYS.forEach(k => { it[k] = { p: 0, a: 0 } })
+    const fee = { p: 0, a: 0, f: 0, i: 0 }, it = {}
+    KEYS.forEach(k => { it[k] = { p: 0, a: 0, f: 0, i: 0 } })
     g.forEach(r => {
-      if (r.pg) fee.p += r.fee; else fee.a += r.fee
-      KEYS.forEach(k => { const p = pagoV(r.it[k]); it[k].p += p; it[k].a += r.it[k].v - p })
+      fee[ehDef ? 'a' : r.pg ? 'p' : sitFalta(r)] += r.fee
+      KEYS.forEach(k => { const p = pagoV(r.it[k]); it[k].p += p; it[k][ehDef ? 'a' : sitFalta(r)] += r.it[k].v - p })
     })
     return { fee, it, lucro: g.reduce((a, r) => a + (ehDef ? emp(r) : empR(r)), 0) }
   }
   const celSoma = (x, k) => (
     <td key={k} className="sm">{ehDef ? <b>{x.p + x.a ? brl(x.p + x.a) : '—'}</b>
-      : !x.p && !x.a ? '—' : <><b className="g">Pago: {brl(x.p)}</b><b className={x.a ? 'r' : undefined}>Em aberto: {brl(x.a)}</b></>}</td>
+      : !x.p && !x.a && !x.f && !x.i ? '—' : <><b className="g">Pago: {brl(x.p)}</b>{(x.a > 0 || (!x.f && !x.i)) && <b className={x.a ? 'r' : undefined}>Em aberto: {brl(x.a)}</b>}
+        {x.f > 0 && <b className="e2">Previsto: {brl(x.f)}</b>}{x.i > 0 && <b className="r">Inadimpl.: {brl(x.i)}</b>}</>}</td>
   )
   const linhaGrupo = (ch, titulo, sub, g) => {
     const s = somaGrupo(g)
@@ -480,6 +537,7 @@ export default function QuadroFinanceiro() {
       <div className="sub">{ehDef ? 'Data do deferimento: ' : ''}{rotPer} · {FEmp ? EMPRESAS.find(x => x[0] === FEmp)[1] : 'KR + RT CRÉDITOS'} · {nomeVend ? 'Vendedor ' + nomeVend : nomeTime || 'Todas as equipes e vendedores'}
         {FS && !ehDef ? ' · ' + STATUS.find(x => x[0] === FS)?.[1] : ''}{FF ? ' · ' + FF : ''}{Q.trim() ? ` · busca "${Q.trim()}"` : ''}</div>
       </div>
+        {!ehDef && <button className="btn hb" onClick={() => setHistAtr('')}>🕘 Pagos com atraso ({pagosAtraso.length})</button>}
         <div className="modo" role="radiogroup" aria-label="Qual quadro mostrar">
           {[['fin', 'Quadro Financeiro'], ['def', 'Quadro de Deferido']].map(([k, t]) => (
             <label key={k}><input type="radio" name="qf-modo" checked={modo === k}
@@ -568,7 +626,9 @@ export default function QuadroFinanceiro() {
             <div className="t"><b>{LBL[k]}</b><em>{S[k] ? `${pct(S[k + 'p'], S[k])}% pago` : 'sem valor'}</em></div>
             <div className="br"><div style={{ width: `${S[k] ? pct(S[k + 'p'], S[k]) : 0}%` }} /></div>
             <div className="ln"><span>pago</span><b className="g" data-fl="1">{brl(S[k + 'p'])}</b></div>
-            <div className="ln"><span>a pagar</span><b className="r" data-fl="1">{brl(S[k] - S[k + 'p'])}</b></div>
+            <div className="ln" title="Cliente já pagou, falta pagar o colaborador"><span>em aberto</span><b className={S[k + 'a'] ? 'r' : undefined} data-fl="1">{brl(S[k + 'a'])}</b></div>
+            <div className="ln" title="Honorário do cliente ainda vai chegar (no prazo)"><span>previsto</span><b data-fl="1" style={{ color: 'var(--empt)' }}>{brl(S[k + 'f'])}</b></div>
+            {S[k + 'i'] > 0 && <div className="ln" title="Cliente passou da data e não pagou o honorário"><span>inadimplência</span><b data-fl="1" style={{ color: 'var(--mut)' }}>{brl(S[k + 'i'])}</b></div>}
           </div>
         ))}
       </div>}
@@ -661,6 +721,57 @@ export default function QuadroFinanceiro() {
           </div>
         </div>
       )}
+      {avisosNovos.length > 0 && avisosNovos[0].id !== popFechado ? (
+        <div className="pop" role="status" aria-label="Honorário atrasado pago">
+          <div className="pt"><b>🔔 {avisosNovos.length === 1 ? 'Honorário atrasado pago' : `${avisosNovos.length} honorários atrasados pagos`}</b>
+            <button className="x" aria-label="Fechar o aviso" title="Fechar (continua como não visto)" onClick={() => setPopFechado(avisosNovos[0].id)}>×</button></div>
+          <div className="pl">
+            {avisosNovos.map(n => {
+              const campos = String(n.mensagem || '').split(' · ').map(c => { const i = c.indexOf(': '); return i > 0 ? [c.slice(0, i), c.slice(i + 2)] : ['', c] })
+              const cpf = (campos.find(c => c[0] === 'CPF') || [])[1]
+              return (
+                <div key={n.id} className="avc">
+                  <b className="avn">{String(n.titulo || '').replace(/^.*?: /, '')}</b>
+                  <dl>{campos.map((c, i) => <div key={i} className={/^(Pagou|Deveria|Atraso)/.test(c[0]) ? 'dst' : undefined}><dt>{c[0]}</dt><dd>{c[1]}</dd></div>)}</dl>
+                  <div className="avb">
+                    <button className="lk" onClick={() => marcarVisto([n.id])}>Marcar como visto</button>
+                    {cpf && <button className="lk" onClick={() => verNoQuadro(cpf)}>Ver no quadro</button>}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+          <div className="pf">
+            <button className="lk" onClick={() => setHistAtr('')}>Ver histórico</button>
+            {avisosNovos.length > 1 && <button className="lk" onClick={() => marcarVisto(avisosNovos.map(n => n.id))}>Marcar todos como vistos</button>}
+          </div>
+        </div>
+      ) : avisosNovos.length > 0 && (
+        <button className="popm" onClick={() => setPopFechado(null)}>🔔 {avisosNovos.length} {avisosNovos.length === 1 ? 'atrasado pago' : 'atrasados pagos'}</button>
+      )}
+
+      {histAtr !== null && (
+        <div className="mod" onClick={e => { if (e.target === e.currentTarget) setHistAtr(null) }}>
+          <div className="box hist" role="dialog" aria-label="Histórico de quem pagou atrasado">
+            <h3>Clientes que pagaram o honorário atrasado</h3>
+            <p>{pagosAtraso.length} {pagosAtraso.length === 1 ? 'cliente' : 'clientes'} · {brl(pagosAtraso.reduce((a, r) => a + r.fee, 0))} · atraso médio de {pagosAtraso.length ? (pagosAtraso.reduce((a, r) => a + r.atr, 0) / pagosAtraso.length).toFixed(1).replace('.', ',') : 0} dia(s) · KR e RT, do pagamento mais recente para o mais antigo</p>
+            <input value={histAtr} onChange={e => setHistAtr(e.target.value)} placeholder="Buscar nome, CPF, telefone, vendedor ou equipe" aria-label="Buscar no histórico" />
+            <div className="htb"><table>
+              <thead><tr><th>Cliente</th><th>Telefone</th><th>Vendedor</th><th>Forma</th><th>Honorário</th><th>Deveria pagar</th><th>Pagou em</th><th>Atraso</th></tr></thead>
+              <tbody>
+                {histLista.map(r => (
+                  <tr key={r.id} title="Ver no quadro" onClick={() => { setHistAtr(null); verNoQuadro(r.cpf || r.n) }}>
+                    <td><b>{r.n}</b><small>{fmtCpf(r.cpf)}</small></td><td>{fmtTel(r.tel)}</td><td>{r.s}<small>{r.tn}</small></td><td>{r.f === 'PREVSEMPRE' ? 'PrevSempre' : 'Manual'}</td>
+                    <td>{brl(r.fee)}</td><td>{brAno(r.d)}</td><td>{brAno(r.pg.d)}</td><td><b className="r">{r.atr} {r.atr === 1 ? 'dia' : 'dias'}</b></td>
+                  </tr>
+                ))}
+                {!histLista.length && <tr><td colSpan={8} style={{ textAlign: 'center', color: 'var(--mut)' }}>Nenhum cliente encontrado</td></tr>}
+              </tbody>
+            </table></div>
+            <div className="ac"><button className="btn" onClick={() => setHistAtr(null)}>Fechar</button></div>
+          </div>
+        </div>
+      )}
       {toast && <div className="toast">{toast}</div>}
     </div>
   )
@@ -674,7 +785,7 @@ const SERIES = [
 
 function GraficoEvolucao({ linhas, times, hoje }) {
   const [grupo, setGrupo] = useState('data')     // data | semana | mes
-  const [base, setBase] = useState('previsto')   // previsto | pago
+  const [base, setBase] = useState('previsto')   // previsto | pago | todos (23/12/2026)
   const [eq, setEq] = useState('')
   const [empG, setEmpG] = useState('kr')   // nao chamar de 'emp': ja existe a funcao emp(r)
   const [jan, setJan] = useState('all')          // all | 90 | mes
@@ -687,24 +798,24 @@ function GraficoEvolucao({ linhas, times, hoje }) {
     const m = new Map()
     linhas.filter(r => (!empG || empresaDe(r.t) === empG) && (!eq || r.t === eq) && (!ini || r.d >= ini)).forEach(r => {
       const ch = grupo === 'mes' ? r.d.slice(0, 7) : grupo === 'semana' ? segunda(r.d) : r.d
-      if (!m.has(ch)) m.set(ch, { ch, fee: 0, emp: 0, ...Object.fromEntries(KEYS.map(k => [k, 0])) })
-      const p = m.get(ch)
-      if (base === 'previsto') {
-        p.fee += r.fee; KEYS.forEach(k => { p[k] += r.it[k].v }); p.emp += emp(r)
-      } else {
-        if (r.pg) p.fee += r.fee
-        KEYS.forEach(k => { p[k] += pagoV(r.it[k]) })
-        p.emp += empR(r)
-      }
+      const zero = () => ({ fee: 0, emp: 0, ...Object.fromEntries(KEYS.map(k => [k, 0])) })
+      if (!m.has(ch)) m.set(ch, { ch, previsto: zero(), pago: zero() })
+      const { previsto: a, pago: b } = m.get(ch)
+      a.fee += r.fee; KEYS.forEach(k => { a[k] += r.it[k].v }); a.emp += emp(r)
+      if (r.pg) b.fee += r.fee
+      KEYS.forEach(k => { b[k] += pagoV(r.it[k]) })
+      b.emp += empR(r)
     })
     return [...m.values()].sort((a, b) => (a.ch < b.ch ? -1 : 1))
-  }, [linhas, grupo, base, empG, eq, jan, hoje])
+  }, [linhas, grupo, empG, eq, jan, hoje])
+  // "Todos" = previsto (linha cheia) e pago / recebido (tracejada) de cada valor escolhido
+  const bases = base === 'todos' ? ['previsto', 'pago'] : [base]
 
   const rot = (ch) => (grupo === 'mes' ? `${MESES[Number(ch.slice(5, 7)) - 1]}/${ch.slice(2, 4)}` : grupo === 'semana' ? `sem ${br(ch)}` : br(ch))
   const ativas = SERIES.filter(s => on.has(s.k))
   const W = 900, H = 260, ml = 64, mr = 16, mt = 14, mb = 30
-  const max = Math.max(1, ...pontos.flatMap(p => ativas.map(s => p[s.k])))
-  const min = Math.min(0, ...pontos.flatMap(p => ativas.map(s => p[s.k])))
+  const max = Math.max(1, ...pontos.flatMap(p => bases.flatMap(b => ativas.map(s => p[b][s.k]))))
+  const min = Math.min(0, ...pontos.flatMap(p => bases.flatMap(b => ativas.map(s => p[b][s.k]))))
   const xs = (i) => ml + (pontos.length <= 1 ? (W - ml - mr) / 2 : i * (W - ml - mr) / (pontos.length - 1))
   const ys = (v) => mt + (H - mt - mb) * (1 - (v - min) / (max - min || 1))
   const ticks = [0, 0.25, 0.5, 0.75, 1].map(f => min + (max - min) * f)
@@ -723,11 +834,11 @@ function GraficoEvolucao({ linhas, times, hoje }) {
   return (
     <div className="card gr">
       <h2>📈 Evolução dos valores</h2>
-      <div className="sub">{base === 'previsto' ? 'Valores previstos' : 'Valores pagos / recebidos'} por {grupo === 'data' ? 'data de pagamento do cliente' : grupo === 'semana' ? 'semana' : 'mês'} · filtros próprios do gráfico</div>
+      <div className="sub">{base === 'todos' ? 'Valores previstos e pagos / recebidos' : base === 'previsto' ? 'Valores previstos' : 'Valores pagos / recebidos'} por {grupo === 'data' ? 'data de pagamento do cliente' : grupo === 'semana' ? 'semana' : 'mês'} · filtros próprios do gráfico</div>
       <div className="bar" style={{ marginBottom: 8 }}>
         {[['data', 'Por data'], ['semana', 'Por semana'], ['mes', 'Por mês']].map(([k, t]) => <button key={k} className={`pill${grupo === k ? ' on' : ''}`} onClick={() => setGrupo(k)}>{t}</button>)}
         <select value={base} onChange={e => setBase(e.target.value)}>
-          <option value="previsto">Previsto</option><option value="pago">Pago / recebido</option>
+          <option value="todos">Todos</option><option value="previsto">Previsto</option><option value="pago">Pago / recebido</option>
         </select>
         <select value={jan} onChange={e => setJan(e.target.value)}>
           <option value="all">Todo período</option><option value="90">Últimos 90 dias</option><option value="mes">Mês atual</option>
@@ -748,6 +859,9 @@ function GraficoEvolucao({ linhas, times, hoje }) {
             <span className="dot" style={{ background: on.has(s.k) ? s.cor : '#d1d5db' }} />{LBL[s.k]}
           </button>
         ))}
+        {base === 'todos' && <span style={{ display: 'inline-flex', gap: 12, alignItems: 'center', fontSize: 12, color: 'var(--mut)', marginLeft: 6 }}>
+          {[['Previsto', undefined], ['Pago / recebido', '5 4']].map(([t, dash]) => <span key={t} style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}><svg width="26" height="6"><line x1="0" x2="26" y1="3" y2="3" stroke="#4b5563" strokeWidth="2" strokeDasharray={dash} /></svg>{t}</span>)}
+        </span>}
       </div>
       {!pontos.length ? <div style={{ textAlign: 'center', padding: 30, color: 'var(--mut)' }}>Sem dados neste filtro</div> : (
         <div ref={caixa} style={{ position: 'relative' }} onMouseMove={mover} onMouseLeave={() => setHover(null)}>
@@ -762,17 +876,17 @@ function GraficoEvolucao({ linhas, times, hoje }) {
               <text key={p.ch} x={xs(i)} y={H - 8} textAnchor="middle" fontSize="11" fill="#6b7280">{rot(p.ch)}</text>
             ))}
             {hover && <line x1={xs(hover.i)} x2={xs(hover.i)} y1={mt} y2={H - mb} stroke="#9ca3af" strokeDasharray="3 3" />}
-            {ativas.map(s => (
-              <g key={s.k}>
-                <polyline fill="none" stroke={s.cor} strokeWidth="2" strokeLinejoin="round" points={pontos.map((p, i) => `${xs(i)},${ys(p[s.k])}`).join(' ')} />
-                {pontos.map((p, i) => <circle key={i} cx={xs(i)} cy={ys(p[s.k])} r={hover?.i === i ? 4.5 : 3} fill={s.cor} stroke="#fff" strokeWidth="1.5" />)}
+            {bases.flatMap(b => ativas.map(s => { const pg = base === 'todos' && b === 'pago'; return (
+              <g key={b + s.k}>
+                <polyline fill="none" stroke={s.cor} strokeWidth="2" strokeLinejoin="round" strokeDasharray={pg ? '5 4' : undefined} points={pontos.map((p, i) => `${xs(i)},${ys(p[b][s.k])}`).join(' ')} />
+                {pontos.map((p, i) => <circle key={i} cx={xs(i)} cy={ys(p[b][s.k])} r={hover?.i === i ? 4.5 : 3} fill={pg ? '#fff' : s.cor} stroke={pg ? s.cor : '#fff'} strokeWidth="1.5" />)}
               </g>
-            ))}
+            ) }))}
           </svg>
           {hover && (
-            <div className="tip" style={{ left: Math.min(Math.max(hover.left + 12, 0), (caixa.current?.offsetWidth || 600) - 200), top: 8 }}>
+            <div className="tip" style={{ left: Math.min(Math.max(hover.left + 12, 0), (caixa.current?.offsetWidth || 600) - (base === 'todos' ? 320 : 200)), top: 8 }}>
               <b>{rot(pontos[hover.i].ch)}</b>
-              {ativas.map(s => <div key={s.k}><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 9, background: s.cor, marginRight: 6 }} />{LBL[s.k]}: {brl(pontos[hover.i][s.k])}</div>)}
+              {ativas.map(s => <div key={s.k}><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 9, background: s.cor, marginRight: 6 }} />{LBL[s.k]}: {bases.map(b => brl(pontos[hover.i][b][s.k])).join(' previsto · ')}{base === 'todos' ? ' pago' : ''}</div>)}
             </div>
           )}
         </div>
