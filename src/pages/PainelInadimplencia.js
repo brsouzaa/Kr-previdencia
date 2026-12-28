@@ -134,14 +134,14 @@ function Caixa({ valor, onChange, opcoes, desativado, largura = 180 }) {
     </select>
   )
 }
-// 28/12/2026 (Bruno): OLHO para ocultar dados sensiveis (valores em R$ e nome das clientes). So a TELA muda.
+// 28/12/2026 (Bruno): OLHO para ocultar dados sensiveis (bloco de valores, quantidades e nome das clientes). So a TELA muda.
 // A escolha fica guardada neste navegador: quem ocultou continua ocultado ao voltar ou atualizar a pagina.
 const CHAVE_OLHO = 'kr_inadimplencia_ocultar'
 const leOlho = () => { try { return window.localStorage.getItem(CHAVE_OLHO) === '1' } catch (_e) { return false } }
 const gravaOlho = (v) => { try { window.localStorage.setItem(CHAVE_OLHO, v ? '1' : '0') } catch (_e) { /* sem armazenamento: vale so enquanto a tela estiver aberta */ } }
 function BotaoOlho({ oculto, onClick }) {
   return (
-    <button type="button" onClick={onClick} aria-pressed={oculto} title={oculto ? 'Mostrar valores e nomes' : 'Ocultar valores e nomes'}
+    <button type="button" onClick={onClick} aria-pressed={oculto} title={oculto ? 'Mostrar valores, quantidades e nomes' : 'Ocultar valores, quantidades e nomes'}
       style={{ display: 'inline-flex', alignItems: 'center', gap: 7, borderRadius: 9, padding: '8px 12px', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap',
         border: `1px solid ${oculto ? '#0f172a' : '#94a3b8'}`, background: oculto ? '#0f172a' : '#fff', color: oculto ? '#fff' : '#334155', transition: 'background .2s, color .2s' }}>
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -155,7 +155,7 @@ function BotaoOlho({ oculto, onClick }) {
 const Grupo = ({ rot, children }) => <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}><div style={lbl}>{rot}</div>{children}</div>
 
 // grafico de barras vertical com linhas de 15% e 20%, tooltip e animacao
-function Barras({ itens, altura = 190, escalaMax = 30, compacto }) {
+function Barras({ itens, altura = 190, escalaMax = 30, compacto, oculto }) {
   const vivo = useVivo()
   const [hover, setHover] = useState(null)
   const max = Math.max(escalaMax, ...itens.map(i => (i.taxa == null ? 0 : i.taxa + 4)))
@@ -187,8 +187,9 @@ function Barras({ itens, altura = 190, escalaMax = 30, compacto }) {
                 {hover === i && (
                   <div style={{ position: 'absolute', bottom: `calc(${h}% + 26px)`, left: '50%', transform: 'translateX(-50%)', background: '#0f172a', color: '#fff', borderRadius: 10, padding: '8px 11px', fontSize: 12, whiteSpace: 'nowrap', zIndex: 5, boxShadow: '0 8px 24px rgba(15,23,42,.25)', pointerEvents: 'none' }}>
                     <div style={{ fontWeight: 800, marginBottom: 2 }}>{it.dica || it.nome}</div>
+                    {oculto ? <div>{it.taxa == null ? 'sem vencidos' : `${pct(it.taxaR)} de inadimplência`}</div> : <>
                     <div>{it.inad} inadimplente{it.inad === 1 ? '' : 's'} de {it.venc} vencido{it.venc === 1 ? '' : 's'}</div>
-                    <div style={{ color: '#cbd5e1' }}>{it.pagos} pagaram · {it.aberto} a vencer</div>
+                    <div style={{ color: '#cbd5e1' }}>{it.pagos} pagaram · {it.aberto} a vencer</div></>}
                   </div>
                 )}
               </div>
@@ -200,7 +201,7 @@ function Barras({ itens, altura = 190, escalaMax = 30, compacto }) {
         {itens.map(it => (
           <div key={it.k} style={{ flex: 1, minWidth: 0, textAlign: 'center' }}>
             <div style={{ fontSize: compacto ? 10.5 : 12, fontWeight: it.destaque ? 800 : 700, color: it.destaque ? C.az : C.tx, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.nome}</div>
-            {!compacto && <div style={{ fontSize: 11, color: C.su }}>{it.inad} de {it.venc}{it.venc > 0 && it.venc < AMOSTRA_MIN ? ' ⚠️' : ''}</div>}
+            {!compacto && !oculto && <div style={{ fontSize: 11, color: C.su }}>{it.inad} de {it.venc}{it.venc > 0 && it.venc < AMOSTRA_MIN ? ' ⚠️' : ''}</div>}
           </div>
         ))}
       </div>
@@ -209,7 +210,7 @@ function Barras({ itens, altura = 190, escalaMax = 30, compacto }) {
 }
 
 // barras deitadas (para muitas vendedoras)
-function BarrasDeitadas({ itens }) {
+function BarrasDeitadas({ itens, oculto }) {
   const vivo = useVivo()
   const [hover, setHover] = useState(null)
   const max = Math.max(30, ...itens.map(i => (i.taxa == null ? 0 : i.taxa + 4)))
@@ -229,13 +230,13 @@ function BarrasDeitadas({ itens }) {
             </span>
             <span style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
               <b style={{ color: it.taxa == null ? C.su : st.cor }}>{it.taxa == null ? '—' : pct(it.taxaR)}</b>
-              <span style={{ color: C.su, fontSize: 11.5 }}> · {it.inad}/{it.venc}{it.venc > 0 && it.venc < AMOSTRA_MIN ? ' ⚠️' : ''}</span>
+              {!oculto && <span style={{ color: C.su, fontSize: 11.5 }}> · {it.inad}/{it.venc}{it.venc > 0 && it.venc < AMOSTRA_MIN ? ' ⚠️' : ''}</span>}
             </span>
           </div>
         )
       })}
       <div style={{ display: 'flex', gap: 14, fontSize: 11.5, color: C.su, marginTop: 4 }}>
-        <span><b style={{ color: C.la }}>|</b> 15% atenção</span><span><b style={{ color: C.ve }}>|</b> 20% limite</span><span>inadimplentes / vencidos</span>
+        <span><b style={{ color: C.la }}>|</b> 15% atenção</span><span><b style={{ color: C.ve }}>|</b> 20% limite</span>{!oculto && <span>inadimplentes / vencidos</span>}
       </div>
     </div>
   )
@@ -256,7 +257,7 @@ export default function PainelInadimplencia() {
   const [fBanco, setFBanco] = useState('')
   const [evoModo, setEvoModo] = useState('sem')
   const [grpModo, setGrpModo] = useState('a')
-  const [oculto, setOculto] = useState(leOlho)   // olho: esconde valores em R$ e nome das clientes
+  const [oculto, setOculto] = useState(leOlho)   // olho: esconde valores, quantidades e nome das clientes
   const alternaOlho = () => { const v = !oculto; setOculto(v); gravaOlho(v) }
 
   const carregar = useCallback(async () => {
@@ -435,7 +436,7 @@ export default function PainelInadimplencia() {
         <div style={{ ...cardP, textAlign: 'center', color: C.su, padding: 40 }}>Escolha a vendedora no filtro acima.</div>
       ) : (<>
         {/* ---------------- taxa + valores */}
-        <div style={grid2(1.15, 1)}>
+        <div style={oculto ? { display: 'grid', gridTemplateColumns: '1fr', marginBottom: 14 } : grid2(1.15, 1)}>
           <div style={cardP}>
             <div style={lbl}>Taxa de inadimplência · {iv.rot}</div>
             <div style={{ display: 'flex', gap: 22, alignItems: 'center', marginTop: 12, flexWrap: 'wrap' }}>
@@ -444,7 +445,7 @@ export default function PainelInadimplencia() {
               </div>
               <div style={{ minWidth: 0 }}>
                 <span style={{ display: 'inline-block', fontSize: 12.5, fontWeight: 800, borderRadius: 99, padding: '4px 11px', marginBottom: 8, background: st.bg, color: st.cor, transition: 'all .3s' }}>{st.rot}</span>
-                <div style={{ fontSize: 14, fontWeight: 600 }}>{m.inad} inadimplente{m.inad === 1 ? '' : 's'} de {m.venc} vencido{m.venc === 1 ? '' : 's'}{m.venc > 0 && m.venc < AMOSTRA_MIN ? ' · ⚠️ amostra pequena' : ''}</div>
+                {!oculto && <div style={{ fontSize: 14, fontWeight: 600 }}>{m.inad} inadimplente{m.inad === 1 ? '' : 's'} de {m.venc} vencido{m.venc === 1 ? '' : 's'}{m.venc > 0 && m.venc < AMOSTRA_MIN ? ' · ⚠️ amostra pequena' : ''}</div>}
                 <div style={{ fontSize: 12.5, color: C.su, marginTop: 6 }}>
                   {dif != null ? <>{dif > 0 ? '▲' : dif < 0 ? '▼' : '='} {Math.abs(dif).toLocaleString('pt-BR')} ponto{Math.abs(dif) === 1 ? '' : 's'} em relação ao {ROT_ANT[per]} ({pct(mAnt.taxaR)})</> : ROT_ANT[per] ? `${ROT_ANT[per]}: sem vencidos` : ''}
                   {mTime && <> · média do time {nomeTime(vendSel.time)}: <b style={{ color: status(mTime.taxaR).cor }}>{pct(mTime.taxaR)}</b></>}
@@ -461,7 +462,7 @@ export default function PainelInadimplencia() {
               <span style={{ position: 'absolute', left: '66.7%', transform: 'translateX(-50%)' }}>20%</span><span style={{ position: 'absolute', right: 0 }}>30%</span>
             </div>
           </div>
-          <div style={{ ...cardP, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
+          {!oculto && <div style={{ ...cardP, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
             {[
               { r: 'Valor do período', v: m.vBen, c: C.tx, s: `${m.total} cliente${m.total === 1 ? '' : 's'} · soma dos benefícios` },
               { r: 'Honorário recebido', v: m.vRec, c: C.ok, s: `${m.pagos} pagaram` },
@@ -470,11 +471,11 @@ export default function PainelInadimplencia() {
             ].map(k => (
               <div key={k.r} style={{ border: `1px solid ${C.linha}`, borderRadius: 12, padding: '12px 14px', minWidth: 0 }}>
                 <div style={lbl}>{k.r}</div>
-                <div style={{ fontSize: 'clamp(18px, 2vw, 22px)', fontWeight: 800, marginTop: 4, color: k.c, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{oculto ? 'R$ ••••••' : <NumeroAnimado valor={k.v} fmt={reais0} />}</div>
+                <div style={{ fontSize: 'clamp(18px, 2vw, 22px)', fontWeight: 800, marginTop: 4, color: k.c, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}><NumeroAnimado valor={k.v} fmt={reais0} /></div>
                 <div style={{ fontSize: 12, color: C.su, marginTop: 2 }}>{k.s}</div>
               </div>
             ))}
-          </div>
+          </div>}
         </div>
 
         {/* ---------------- evolucao + composicao */}
@@ -484,7 +485,7 @@ export default function PainelInadimplencia() {
               <div style={lbl}>Evolução{escopo === 'vend' && vendSel ? ` · ${primeiroNome(vendSel.nome)}` : escopo === 'time' && fTime ? ` · time ${nomeTime(fTime)}` : ''} · {evoModo === 'sem' ? 'semanas' : 'meses'}</div>
               <Segmento pequeno valor={evoModo} onChange={setEvoModo} opcoes={[{ v: 'sem', l: 'Semanas' }, { v: 'mes', l: 'Meses' }]} />
             </div>
-            <Barras key={evoModo} itens={evolucao} compacto />
+            <Barras key={evoModo} itens={evolucao} compacto oculto={oculto} />
             <div style={{ display: 'flex', gap: 14, fontSize: 11.5, color: C.su, marginTop: 8, flexWrap: 'wrap' }}>
               <span><b style={{ color: C.ve }}>– –</b> limite 20%</span><span><b style={{ color: C.la }}>- -</b> atenção 15%</span><span>cinza = sem vencidos · passe o mouse na barra</span>
             </div>
@@ -496,7 +497,7 @@ export default function PainelInadimplencia() {
                 <div key={x.r} style={{ display: 'grid', gridTemplateColumns: '120px 1fr 34px', gap: 10, alignItems: 'center', fontSize: 13 }}>
                   <span>{x.r}</span>
                   <span style={{ height: 10, background: C.linha, borderRadius: 99, overflow: 'hidden' }}><i style={{ display: 'block', height: '100%', width: `${noPer.length ? (x.n / noPer.length) * 100 : 0}%`, background: x.c, transition: 'width .7s cubic-bezier(.2,.8,.2,1)' }} /></span>
-                  <b style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{x.n}</b>
+                  <b style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{oculto ? '••' : x.n}</b>
                 </div>
               ))}
             </div>
@@ -507,7 +508,7 @@ export default function PainelInadimplencia() {
                   <div key={x.t} style={{ borderRadius: 12, padding: '11px 13px', background: s.bg, transition: 'background .3s' }}>
                     <div style={{ fontSize: 12.5, fontWeight: 700 }}>{x.t}</div>
                     <div style={{ fontSize: 26, fontWeight: 800, marginTop: 2, color: s.cor }}>{pct(x.r.taxaR)}</div>
-                    <div style={{ fontSize: 11.5, color: '#334155' }}>{x.r.inad} de {x.r.venc} vencidos</div>
+                    {!oculto && <div style={{ fontSize: 11.5, color: '#334155' }}>{x.r.inad} de {x.r.venc} vencidos</div>}
                   </div>
                 )
               })}
@@ -524,12 +525,12 @@ export default function PainelInadimplencia() {
               {escopo === 'vend' && vendSel && <Segmento pequeno valor={grpModo} onChange={setGrpModo} opcoes={[{ v: 'a', l: 'Por mês' }, { v: 'b', l: 'Comparar com o time' }]} />}
             </div>
             {grupo.itens.length === 0 ? <div style={{ color: C.su, fontSize: 13, padding: '30px 0', textAlign: 'center' }}>Sem clientes nesse filtro.</div>
-              : grupo.deitado ? <BarrasDeitadas key={grupo.titulo} itens={grupo.itens} /> : <Barras key={grupo.titulo} itens={grupo.itens} altura={170} />}
+              : grupo.deitado ? <BarrasDeitadas key={grupo.titulo} itens={grupo.itens} oculto={oculto} /> : <Barras key={grupo.titulo} itens={grupo.itens} altura={170} oculto={oculto} />}
           </div>
           <div style={cardP}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div style={lbl}>Inadimplentes · {iv.rot}</div>
-              <span style={{ fontSize: 11.5, fontWeight: 800, borderRadius: 99, padding: '3px 9px', background: inadLista.length ? C.veBg : C.okBg, color: inadLista.length ? C.ve : C.ok }}>{inadLista.length} cliente{inadLista.length === 1 ? '' : 's'}</span>
+              {!oculto && <span style={{ fontSize: 11.5, fontWeight: 800, borderRadius: 99, padding: '3px 9px', background: inadLista.length ? C.veBg : C.okBg, color: inadLista.length ? C.ve : C.ok }}>{inadLista.length} cliente{inadLista.length === 1 ? '' : 's'}</span>}
             </div>
             <div style={{ maxHeight: 300, overflowY: 'auto', marginTop: 6 }}>
               {inadLista.length === 0 && <div style={{ color: C.su, fontSize: 13, padding: '24px 0', textAlign: 'center' }}>Nenhuma inadimplente nesse filtro. 👏</div>}
