@@ -134,6 +134,24 @@ function Caixa({ valor, onChange, opcoes, desativado, largura = 180 }) {
     </select>
   )
 }
+// 28/12/2026 (Bruno): OLHO para ocultar dados sensiveis (valores em R$ e nome das clientes). So a TELA muda.
+// A escolha fica guardada neste navegador: quem ocultou continua ocultado ao voltar ou atualizar a pagina.
+const CHAVE_OLHO = 'kr_inadimplencia_ocultar'
+const leOlho = () => { try { return window.localStorage.getItem(CHAVE_OLHO) === '1' } catch (_e) { return false } }
+const gravaOlho = (v) => { try { window.localStorage.setItem(CHAVE_OLHO, v ? '1' : '0') } catch (_e) { /* sem armazenamento: vale so enquanto a tela estiver aberta */ } }
+function BotaoOlho({ oculto, onClick }) {
+  return (
+    <button type="button" onClick={onClick} aria-pressed={oculto} title={oculto ? 'Mostrar valores e nomes' : 'Ocultar valores e nomes'}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 7, borderRadius: 9, padding: '8px 12px', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap',
+        border: `1px solid ${oculto ? '#0f172a' : '#94a3b8'}`, background: oculto ? '#0f172a' : '#fff', color: oculto ? '#fff' : '#334155', transition: 'background .2s, color .2s' }}>
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" />
+        {oculto && <path d="M4 4l16 16" />}
+      </svg>
+      {oculto ? 'Mostrar' : 'Ocultar'}
+    </button>
+  )
+}
 const Grupo = ({ rot, children }) => <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}><div style={lbl}>{rot}</div>{children}</div>
 
 // grafico de barras vertical com linhas de 15% e 20%, tooltip e animacao
@@ -238,6 +256,8 @@ export default function PainelInadimplencia() {
   const [fBanco, setFBanco] = useState('')
   const [evoModo, setEvoModo] = useState('sem')
   const [grpModo, setGrpModo] = useState('a')
+  const [oculto, setOculto] = useState(leOlho)   // olho: esconde valores em R$ e nome das clientes
+  const alternaOlho = () => { const v = !oculto; setOculto(v); gravaOlho(v) }
 
   const carregar = useCallback(async () => {
     const { data, error } = await supabase.rpc('posdef_lista')
@@ -368,9 +388,12 @@ export default function PainelInadimplencia() {
 
   return (
     <div style={{ display: 'grid', gap: 0, color: C.tx }}>
-      <div style={{ marginBottom: 12 }}>
+      <div style={{ marginBottom: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+        <div style={{ minWidth: 0 }}>
         <h1 style={{ fontSize: 23, fontWeight: 800, margin: 0 }}>📉 Inadimplência</h1>
         <div style={{ fontSize: 13, color: C.su, marginTop: 3 }}>Inadimplente = {DIAS_INADIMPLENTE} dias depois da data do pagamento sem pagar · conta pela data agendada · limite 20% (laranja a partir de 15%)</div>
+        </div>
+        <BotaoOlho oculto={oculto} onClick={alternaOlho} />
       </div>
 
       {/* ---------------- filtros */}
@@ -447,7 +470,7 @@ export default function PainelInadimplencia() {
             ].map(k => (
               <div key={k.r} style={{ border: `1px solid ${C.linha}`, borderRadius: 12, padding: '12px 14px', minWidth: 0 }}>
                 <div style={lbl}>{k.r}</div>
-                <div style={{ fontSize: 'clamp(18px, 2vw, 22px)', fontWeight: 800, marginTop: 4, color: k.c, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}><NumeroAnimado valor={k.v} fmt={reais0} /></div>
+                <div style={{ fontSize: 'clamp(18px, 2vw, 22px)', fontWeight: 800, marginTop: 4, color: k.c, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{oculto ? 'R$ ••••••' : <NumeroAnimado valor={k.v} fmt={reais0} />}</div>
                 <div style={{ fontSize: 12, color: C.su, marginTop: 2 }}>{k.s}</div>
               </div>
             ))}
@@ -516,7 +539,7 @@ export default function PainelInadimplencia() {
                 return (
                   <div key={c.id} style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, padding: '10px 0', borderBottom: `1px solid ${C.linha}`, fontSize: 13 }}>
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.nome}</div>
+                      <div style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{oculto ? '••••••••••' : c.nome}</div>
                       <div style={{ fontSize: 12, color: C.su, marginTop: 2 }}>{bancoCurto(c.banco)}{c.prevsempre ? ' · PrevSempre' : ''} · venceu {fmtData(c.data_pagamento)} · {primeiroNome(c.vendedora_nome)} ({nomeTime(c._time)})</div>
                     </div>
                     <span style={{ fontSize: 11.5, fontWeight: 800, borderRadius: 99, padding: '3px 9px', alignSelf: 'center', background: cor[1], color: cor[0], whiteSpace: 'nowrap' }}>{d} dias</span>
