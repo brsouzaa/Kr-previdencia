@@ -66,6 +66,56 @@ function faltaPassar(eu, acima) {
   return null
 }
 
+// 29/12/2026 (Bruno): MODO MISTERIO. Campanha fora do ar para todos (menos admin) e um "?" no lugar.
+// Liga/desliga em app_config.campanha_fim_ano: { ativo: false, misterio: true }. A contagem no banco nao muda.
+// RANKING_OCULTO: esconde a venda dos outros em Meu desempenho e em Ranking vendedoras. Para voltar, trocar para false.
+export const RANKING_OCULTO = true
+
+const CSS_MISTERIO = `
+  @keyframes krMistFlutua { 0%,100% { transform: translateY(0) rotate(-3deg) } 50% { transform: translateY(-10px) rotate(3deg) } }
+  @keyframes krMistBrilho { 0%,100% { opacity: .45 } 50% { opacity: 1 } }
+  @media (prefers-reduced-motion: reduce) { .kr-mist { animation: none !important } }
+`
+// a imagem do misterio (desenhada na tela, sem arquivo de imagem)
+export function CartaoMisterio({ altura = 260, titulo = 'Mistério', texto = 'Aguarde…' }) {
+  const estrelas = useMemo(() => Array.from({ length: 26 }, (_, i) => ({ l: (i * 37 + 11) % 100, t: (i * 53 + 7) % 100, s: 2 + (i % 3), a: (i % 6) * 0.5 })), [])
+  return (
+    <div role="img" aria-label={`${titulo}. ${texto}`} style={{ position: 'relative', overflow: 'hidden', minHeight: altura, borderRadius: 18, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '26px 20px', color: '#fff', textAlign: 'center',
+      background: 'radial-gradient(420px 260px at 50% 42%, rgba(245,197,66,.26), transparent 70%), linear-gradient(160deg, #0b1020 0%, #1e1b4b 55%, #0b1020 100%)', border: '1px solid rgba(245,197,66,.35)' }}>
+      <style>{CSS_MISTERIO}</style>
+      {estrelas.map((e, i) => <span key={i} className="kr-mist" style={{ position: 'absolute', left: `${e.l}%`, top: `${e.t}%`, width: e.s, height: e.s, borderRadius: 9, background: '#fde68a', animation: `krMistBrilho 2.6s ease-in-out ${e.a}s infinite` }} />)}
+      <div className="kr-mist" style={{ position: 'relative', fontSize: Math.round(altura * 0.56), lineHeight: 1, fontWeight: 900, color: OURO, textShadow: '0 0 42px rgba(245,197,66,.65), 0 6px 0 #92400e', animation: 'krMistFlutua 4s ease-in-out infinite' }}>?</div>
+      <div style={{ position: 'relative', marginTop: 16, fontSize: 20, fontWeight: 900, letterSpacing: '.18em', textTransform: 'uppercase' }}>{titulo}</div>
+      <div style={{ position: 'relative', marginTop: 6, fontSize: 14, color: '#cbd5e1' }}>{texto}</div>
+    </div>
+  )
+}
+
+// o que o vendedor ve no lugar da campanha: faixa no topo + icone fixo, os dois com "?". Abre sozinho 1 vez.
+function Misterio({ uid, slot }) {
+  const [aberto, setAberto] = useState(false)
+  useEffect(() => {
+    const k = `kr_misterio_${uid}`
+    if (!lerLS(k)) { gravarLS(k, 1); setAberto(true) }
+  }, [uid])
+  return (
+    <>
+      {slot && createPortal(
+        <button type="button" onClick={() => setAberto(true)} title="Mistério" style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14, padding: '8px 18px', cursor: 'pointer', fontFamily: 'inherit', border: 'none', borderBottom: '1px solid rgba(245,197,66,.35)', color: OURO, fontSize: 18, fontWeight: 900, letterSpacing: '.5em', background: 'linear-gradient(90deg, #0b1020, #1e1b4b, #0b1020)' }}>???</button>, slot)}
+      <button type="button" onClick={() => setAberto(true)} title="Mistério" aria-label="Mistério"
+        style={{ position: 'fixed', right: 18, bottom: 18, zIndex: 250, width: 54, height: 54, borderRadius: 999, border: `1.5px solid ${OURO}`, cursor: 'pointer', fontFamily: 'inherit', fontSize: 28, fontWeight: 900, color: OURO, background: 'linear-gradient(135deg, #0b1020, #1e1b4b)', boxShadow: '0 8px 26px rgba(15,23,42,.4)' }}>?</button>
+      {aberto && (
+        <div onClick={() => setAberto(false)} style={{ position: 'fixed', inset: 0, zIndex: 400, background: 'rgba(3,7,18,.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <div onClick={e => e.stopPropagation()} style={{ position: 'relative', width: '100%', maxWidth: 480 }}>
+            <CartaoMisterio altura={380} />
+            <button type="button" onClick={() => setAberto(false)} aria-label="Fechar" style={{ position: 'absolute', top: 12, right: 12, background: 'rgba(255,255,255,.15)', border: 'none', color: '#fff', borderRadius: 999, width: 34, height: 34, cursor: 'pointer', fontSize: 15 }}>✕</button>
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
 export default function CampanhaFimAno() {
   const { profile } = useAuth()
   const [dados, setDados] = useState(null)
@@ -248,7 +298,7 @@ export default function CampanhaFimAno() {
   }
 
   if (!uid || !dados || (!dados.participa && !dados.admin)) return null
-  if (!ativo && !dados.admin) return null
+  if (!ativo && !dados.admin) return cfg.misterio ? <Misterio uid={uid} slot={slot} /> : null   // 29/12/2026: "?" no lugar da campanha
 
   const abrir = () => { setFrase(f => f || preencher(sortear(cfg.mensagens?.boas_vindas), vars())); setGrupoVer(meuGrupo || grupos[0]?.chave); setAberto(true) }
 
@@ -305,7 +355,7 @@ export default function CampanhaFimAno() {
         <span style={{ fontSize: 20 }}>🏆</span>
         <span style={{ textAlign: 'left', lineHeight: 1.15 }}>
           <span style={{ display: 'block', fontSize: 12.5, fontWeight: 800 }}>
-            {!ativo ? 'Campanha (desligada)' : naoComecou ? 'Reta Final começa já' : encerrada ? 'Campanha encerrada' : eu ? (eu.posicao ? `${eu.posicao}º lugar · ${pct(eu.conv)}` : `${pct(eu.conv)} de conversão`) : 'Ranking da campanha'}
+            {!ativo ? (cfg.misterio ? 'Mistério no ar · só admin vê' : 'Campanha (desligada)') : naoComecou ? 'Reta Final começa já' : encerrada ? 'Campanha encerrada' : eu ? (eu.posicao ? `${eu.posicao}º lugar · ${pct(eu.conv)}` : `${pct(eu.conv)} de conversão`) : 'Ranking da campanha'}
           </span>
           {ativo && !encerrada && <span style={{ display: 'block', fontSize: 10.5, color: OURO, fontWeight: 700 }}>{diasFalta === 0 ? 'último dia!' : `faltam ${diasFalta} dia${diasFalta === 1 ? '' : 's'}`}</span>}
         </span>
