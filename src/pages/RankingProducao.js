@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../lib/supabase'
+import { useAuth } from '../lib/AuthContext'
+import { RANKING_OCULTO, CartaoMisterio } from '../components/CampanhaFimAno'
 
 const s = {
   cards: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 20 },
@@ -27,7 +29,14 @@ function bonusPorFaixa(qtd) {
   return qtd * 15
 }
 
+// 29/12/2026 (Bruno): ninguem ve a venda dos outros — com o ranking oculto, so o admin abre esta tela.
 export default function RankingProducao() {
+  const { profile } = useAuth()
+  if (RANKING_OCULTO && profile?.role !== 'admin') return <CartaoMisterio altura={420} />
+  return <RankingCompleto />
+}
+
+function RankingCompleto() {
   const [ranking, setRanking] = useState([])
   const [vendedoresEmQueda, setEmQueda] = useState([])
   const [zeraramHoje, setZeraramHoje] = useState([])
