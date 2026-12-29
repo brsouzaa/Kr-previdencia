@@ -20,8 +20,9 @@ import { useAuth } from '../lib/AuthContext'
 // de 05/01/2027 em diante (regra karol.todos_desde); 2) pop-up no canto quando um inadimplente paga o honorario atrasado
 // (o banco cria a notificacao na baixa) e historico de quem pagou atrasado (todos, inclusive os antigos); 3) opcao "Todos" no grafico (previsto e pago juntos).
 
-const KEYS = ['com', 'fabio', 'bruno', 'maithe', 'karol', 'darf']
-const LBL = { fee: 'Honorário', com: 'Comissão vendedor', fabio: 'Fabio', bruno: 'Bruno', maithe: 'Maithe', karol: 'Karol', darf: 'DARF', emp: 'Lucro' }
+// 29/12/2026 (Bruno/Fabio): coluna e card da JESSICA, depois da Maithe. Comeca tudo zerado (sem regra de valor).
+const KEYS = ['com', 'fabio', 'bruno', 'maithe', 'jessica', 'karol', 'darf']
+const LBL = { fee: 'Honorário', com: 'Comissão vendedor', fabio: 'Fabio', bruno: 'Bruno', maithe: 'Maithe', jessica: 'Jéssica', karol: 'Karol', darf: 'DARF', emp: 'Lucro' }
 const RECARGA_MS = 30000
 
 const CSS = `
@@ -37,7 +38,7 @@ const CSS = `
 .qf .busca:focus{outline:2px solid var(--pri);outline-offset:-1px}
 .qf .card{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:12px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
 .qf .wrap{overflow:auto;max-height:min(844px,72vh);border-radius:10px;border:1px solid var(--bd)}
-.qf table{border-collapse:separate;border-spacing:0;width:100%;min-width:1120px}
+.qf table{border-collapse:separate;border-spacing:0;width:100%;min-width:1200px}
 .qf th{position:sticky;top:0;background:var(--hd);z-index:2;text-align:right;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:#4b5563;padding:10px 10px;border-bottom:1px solid var(--bd)}
 .qf td{padding:0 10px;height:40px;border-bottom:1px solid var(--bd);text-align:right;white-space:nowrap}
 .qf th:nth-child(-n+3),.qf td:nth-child(-n+3){text-align:left}
@@ -144,7 +145,7 @@ function valorPadrao(k, l, R) {
     const todos = !!desde && (l.aguardaData || String(l.data_pagamento || '').slice(0, 10) >= desde)
     return (R.karol?.so_times || []).includes(t) && !(R.karol?.so_manual && prev && !todos) ? Number(R.karol?.valor) || 0 : 0
   }
-  return 0 // darf: comeca vazio
+  return 0 // jessica e darf: comecam vazios
 }
 
 // monta a linha com o que veio do Acompanhamento + o que foi editado no quadro
@@ -584,11 +585,11 @@ export default function QuadroFinanceiro() {
         <div className="wrap"><table>
           <thead><tr>
             <th>Cliente</th><th>Forma pgto</th><th>Vendedor</th><th>Honorário</th><th title="Comissão do vendedor">Vendedor</th>
-            <th>Fabio</th><th>Bruno</th><th>Maithe</th><th>Karol</th><th>DARF</th><th>Lucro</th>
+            <th>Fabio</th><th>Bruno</th><th>Maithe</th><th>Jéssica</th><th>Karol</th><th>DARF</th><th>Lucro</th>
           </tr></thead>
           <tbody>
-            {!dados ? <tr><td colSpan={11} style={{ textAlign: 'center', padding: 30 }}>Carregando…</td></tr>
-              : corpo.length ? corpo : <tr><td colSpan={11} style={{ textAlign: 'center', padding: 30 }}>Nenhum registro neste filtro</td></tr>}
+            {!dados ? <tr><td colSpan={12} style={{ textAlign: 'center', padding: 30 }}>Carregando…</td></tr>
+              : corpo.length ? corpo : <tr><td colSpan={12} style={{ textAlign: 'center', padding: 30 }}>Nenhum registro neste filtro</td></tr>}
           </tbody>
           <tfoot>
             <tr className={ehDef ? undefined : 'b'}>
@@ -780,7 +781,7 @@ export default function QuadroFinanceiro() {
 // ---------- grafico de evolucao (filtros proprios) ----------
 const SERIES = [
   { k: 'fee', cor: '#2563eb' }, { k: 'com', cor: '#7c3aed' }, { k: 'fabio', cor: '#0891b2' }, { k: 'bruno', cor: '#ea580c' },
-  { k: 'maithe', cor: '#db2777' }, { k: 'karol', cor: '#65a30d' }, { k: 'darf', cor: '#a16207' }, { k: 'emp', cor: '#1e40af' },
+  { k: 'maithe', cor: '#db2777' }, { k: 'jessica', cor: '#0d9488' }, { k: 'karol', cor: '#65a30d' }, { k: 'darf', cor: '#a16207' }, { k: 'emp', cor: '#1e40af' },
 ]
 
 function GraficoEvolucao({ linhas, times, hoje }) {
