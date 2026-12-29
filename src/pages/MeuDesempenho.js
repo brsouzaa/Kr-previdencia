@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/AuthContext'
+import { RANKING_OCULTO, CartaoMisterio } from '../components/CampanhaFimAno'   // 29/12/2026 (Bruno): ninguem ve a venda dos outros
 
 // === Faixas de bônus ===
 function bonusPorFaixa(qtd) {
@@ -74,7 +75,10 @@ export default function MeuDesempenho() {
   const fetchTudo = useCallback(async () => {
     setLoading(true)
     const [{ data: rk }, { data: clis }, { data: stk }] = await Promise.all([
-      supabase.from('vw_ranking_vendedores').select('*').order('posicao_mes'),
+      // 29/12/2026: com o ranking oculto, busca SO a linha da propria pessoa (a venda dos outros nem chega na tela)
+      RANKING_OCULTO
+        ? supabase.from('vw_ranking_vendedores').select('*').eq('vendedor_id', profile.id)
+        : supabase.from('vw_ranking_vendedores').select('*').order('posicao_mes'),
       supabase.from('clientes').select('*').eq('vendedor_operador_id', profile.id),
       supabase.rpc('streak_vendedor', { p_vendedor_id: profile.id }),
     ])
@@ -84,7 +88,7 @@ export default function MeuDesempenho() {
 
     // Detecta virada de posição
     const minha = (rk || []).find(r => r.vendedor_id === profile.id)
-    if (minha) {
+    if (minha && !RANKING_OCULTO) {
       if (ultimaPosicaoMes.current !== null && minha.posicao_mes < ultimaPosicaoMes.current) {
         const passados = (rk || []).filter(r =>
           r.posicao_mes > minha.posicao_mes &&
@@ -144,7 +148,7 @@ export default function MeuDesempenho() {
 
       <div style={{ marginBottom: '1.5rem' }}>
         <div style={{ fontSize: 20, fontWeight: 500, color: '#0f172a', marginBottom: 4 }}>📊 Meu desempenho</div>
-        <div style={{ fontSize: 13, color: '#5b6b84' }}>Acompanhe seu bônus do mês e o ranking — atualiza automaticamente</div>
+        <div style={{ fontSize: 13, color: '#5b6b84' }}>Acompanhe seu bônus do mês{RANKING_OCULTO ? '' : ' e o ranking'} — atualiza automaticamente</div>
       </div>
 
       {/* === BÔNUS DESTAQUE === */}
@@ -199,6 +203,7 @@ export default function MeuDesempenho() {
         </div>
       </div>
 
+      {RANKING_OCULTO ? <div style={{ marginBottom: 12 }}><CartaoMisterio altura={220} /></div> : <>
       {/* === MINHA POSIÇÃO === */}
       <div style={s.block}>
         <div style={s.blockTitle}>🏆 Minha posição no ranking</div>
@@ -269,6 +274,7 @@ export default function MeuDesempenho() {
           </>
         )}
       </div>
+      </>}
 
       <div style={{ fontSize: 11, color: '#64748b', textAlign: 'center', marginTop: 16 }}>
         Bônus zera todo dia 1 do mês · Conta automaticamente quando o cliente assina · Se a analista devolver, desconta · Atualiza a cada 60s
